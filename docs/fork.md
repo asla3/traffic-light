@@ -44,6 +44,10 @@ Action `com.leekleak.trafficlight.action.START_MAIN_PLAN`
 
 Enable **Start manually** for the main plan first. The intent uses the plan's configured allowance and duration. Sending the same timestamp again leaves that activation intact. An older activation is rejected if it would replace a newer one or replay already-accounted extras.
 
+### End the main package early
+
+A package in **Start manually** mode expires at the end of its duration and waits for a new activation. To end it early, tap **End package now**, or send action `com.leekleak.trafficlight.action.END_MAIN_PLAN` with the token and the same `started_at` value used to start that package. The timestamp keeps an old stop request from ending a newer package. The weekend bonus keeps its own expiry.
+
 ### Add a confirmed weekend bonus
 
 Action `com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS`
@@ -54,4 +58,4 @@ Action `com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS`
 
 The bonus can be used without an active main package. Repeating a bonus with the same allowance and expiry during the same validity window leaves its balance intact. Conflicting overlapping bonuses and backdated bonuses that would reassign settled usage are rejected. Use the allowance and validity Altice confirms for your SIM.
 
-The two intents update local tracking only. They return `RESULT_OK` for accepted ordered broadcasts, including repeats, and `RESULT_CANCELED` for rejected requests.
+The intents update local tracking only. They return `RESULT_OK` for accepted ordered broadcasts, including repeats, and `RESULT_CANCELED` for rejected requests.

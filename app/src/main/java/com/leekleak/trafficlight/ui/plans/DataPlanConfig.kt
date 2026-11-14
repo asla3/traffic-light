@@ -609,6 +609,7 @@ private fun LazyListScope.typeConfig(
                         onPlanChange(plan.copy(
                             interval = TimeInterval.MONTH,
                             manualActivation = false,
+                            endedAt = 0L,
                             pauseExpiryOnWeekends = false,
                             startDate = if (plan.manualActivation) {
                                 LocalDate.now().withDayOfMonth(1).toTimestamp()
@@ -646,6 +647,7 @@ private fun LazyListScope.typeConfig(
                     onValueChanged = { manual ->
                         onPlanChange(plan.copy(
                             manualActivation = manual,
+                            endedAt = 0L,
                             pauseExpiryOnWeekends = manual && plan.pauseExpiryOnWeekends,
                             startDate = if (manual) 0L else LocalDate.now().toTimestamp(),
                             mainDataUsed = 0L,

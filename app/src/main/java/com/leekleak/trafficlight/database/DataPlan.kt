@@ -89,6 +89,7 @@ data class DataPlan(
     @ColumnInfo val uiColor: Int = 0,
     @ColumnInfo val note: String = "",
     @ColumnInfo(defaultValue = "0") val manualActivation: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val endedAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val pauseExpiryOnWeekends: Boolean = false,
 ) {
     init {
@@ -136,12 +137,14 @@ data class DataPlan(
     fun isMainActive(at: Long = System.currentTimeMillis()): Boolean =
         !manualActivation || (startDate != 0L && at >= startDate && at < manualExpiry())
 
-    private fun manualExpiry(): Long =
-        if (pauseExpiryOnWeekends && interval == TimeInterval.DAY) {
+    private fun manualExpiry(): Long {
+        val scheduledExpiry = if (pauseExpiryOnWeekends && interval == TimeInterval.DAY) {
             fromTimestamp(startDate).plusWeekdayDuration(intervalMultiplier).toTimestamp()
         } else {
             calculateNextReset(startDate)
         }
+        return if (endedAt > startDate) minOf(scheduledExpiry, endedAt) else scheduledExpiry
+    }
 
     fun getStartDate(next: Boolean = false): LocalDateTime {
         if (manualActivation) return fromTimestamp(if (next && startDate != 0L) manualExpiry() else startDate)

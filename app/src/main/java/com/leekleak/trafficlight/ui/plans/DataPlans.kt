@@ -103,6 +103,7 @@ fun DataPlans(
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
+    endManualPlan: (DataPlan) -> Unit,
     activationErrors: Flow<Unit>,
     refresh: () -> Unit,
 ) {
@@ -144,6 +145,7 @@ fun DataPlans(
                     grantShizuku = grantShizuku,
                     goToPlanConfig = goToPlanConfig,
                     startManualPlan = startManualPlan,
+                    endManualPlan = endManualPlan,
                 )
             } else {
                 DataPlansSinglePane(
@@ -154,6 +156,7 @@ fun DataPlans(
                     grantShizuku = grantShizuku,
                     goToPlanConfig = goToPlanConfig,
                     startManualPlan = startManualPlan,
+                    endManualPlan = endManualPlan,
                 )
             }
             SnackbarHost(
@@ -173,6 +176,7 @@ private fun DataPlansSinglePane(
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
+    endManualPlan: (DataPlan) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Column(
@@ -194,7 +198,8 @@ private fun DataPlansSinglePane(
             bottomPadding = paddingValues.calculateBottomPadding(),
             uiState = uiState,
             onConfigurePlan = goToPlanConfig,
-            onStartManualPlan = startManualPlan
+            onStartManualPlan = startManualPlan,
+            onEndManualPlan = endManualPlan
         )
     }
 }
@@ -207,6 +212,7 @@ private fun DataPlansTwoPane(
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
+    endManualPlan: (DataPlan) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Row(
@@ -261,7 +267,8 @@ private fun DataPlansTwoPane(
                     .padding(bottom = paddingValues.calculateBottomPadding()),
                 shape = MaterialTheme.shapes.large,
                 onConfigurePlan = goToPlanConfig,
-                onStartManualPlan = startManualPlan
+                onStartManualPlan = startManualPlan,
+                onEndManualPlan = endManualPlan,
             )
         }
     }
@@ -390,6 +397,7 @@ private fun DataPlanInsights(
     uiState: DataPlansUiState,
     onConfigurePlan: (DataPlan) -> Unit,
     onStartManualPlan: (DataPlan) -> Unit,
+    onEndManualPlan: (DataPlan) -> Unit,
     shape: Shape = shelfShape
 ) {
     val contentPadding = PaddingValues(
@@ -424,6 +432,33 @@ private fun DataPlanInsights(
                     },
                 ) {
                     Text(stringResource(if (active) R.string.plan_start_new else R.string.plan_start_now))
+                }
+                if (active) {
+                    var confirmEnd by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { confirmEnd = true },
+                    ) {
+                        Text(stringResource(R.string.plan_end_now))
+                    }
+                    if (confirmEnd) {
+                        AlertDialog(
+                            onDismissRequest = { confirmEnd = false },
+                            title = { Text(stringResource(R.string.plan_end_now)) },
+                            text = { Text(stringResource(R.string.plan_end_confirmation)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmEnd = false
+                                    onEndManualPlan(plan)
+                                }) { Text(stringResource(R.string.plan_end_now)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmEnd = false }) {
+                                    Text(stringResource(R.string.cancel))
+                                }
+                            },
+                        )
+                    }
                 }
                 if (confirmRestart) {
                     AlertDialog(

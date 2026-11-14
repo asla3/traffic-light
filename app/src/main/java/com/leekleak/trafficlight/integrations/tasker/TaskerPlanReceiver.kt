@@ -23,18 +23,18 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
-        if (action != START_MAIN_PLAN && action != ADD_WEEKEND_BONUS) return
+        if (action != START_MAIN_PLAN && action != END_MAIN_PLAN && action != ADD_WEEKEND_BONUS) return
         if (isOrderedBroadcast) resultCode = Activity.RESULT_CANCELED
 
         val token = intent.getStringExtra("token") ?: return
         val subscriber = TaskerPlanAccess(context).subscriberFor(token) ?: return
         val receivedAt = System.currentTimeMillis()
         val request = when (action) {
-            START_MAIN_PLAN -> {
+            START_MAIN_PLAN, END_MAIN_PLAN -> {
                 val timestamp = intent.getStringExtra("started_at") ?: return
                 val start = parseTimestamp(timestamp) ?: return
                 if (start <= 0L || start > receivedAt) return
-                PlanRequest.Main(start)
+                if (action == START_MAIN_PLAN) PlanRequest.Main(start) else PlanRequest.EndMain(start)
             }
             else -> {
                 val bytes = when (val value = intent.extras?.get("bytes")) {
@@ -66,6 +66,7 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
         applicationScope.launch {
             try {
                 val accepted = when (request) {
+                    is PlanRequest.EndMain -> dataPlanManager.endManualPlan(subscriber, request.start)
                     is PlanRequest.Main -> dataPlanManager.startManualPlanFromIntent(subscriber, request.start)
                     is PlanRequest.Bonus -> dataPlanManager.addWeekendBonusFromIntent(subscriber, request.extra)
                 }
@@ -93,11 +94,13 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
 
     private sealed interface PlanRequest {
         data class Main(val start: Long) : PlanRequest
+        data class EndMain(val start: Long) : PlanRequest
         data class Bonus(val extra: DataPlanExtra) : PlanRequest
     }
 
     companion object {
         private const val START_MAIN_PLAN = "com.leekleak.trafficlight.action.START_MAIN_PLAN"
+        private const val END_MAIN_PLAN = "com.leekleak.trafficlight.action.END_MAIN_PLAN"
         private const val ADD_WEEKEND_BONUS = "com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS"
     }
 }

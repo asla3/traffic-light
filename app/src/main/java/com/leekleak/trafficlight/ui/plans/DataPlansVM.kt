@@ -83,6 +83,21 @@ class DataPlansVM(
         }
     }
 
+    fun endManualPlan(plan: DataPlan) {
+        viewModelScope.launch {
+            try {
+                if (!dataPlanManager.endManualPlan(plan.hashedSubscriberID, plan.startDate)) {
+                    activationErrorChannel.trySend(Unit)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to end manual data plan")
+                activationErrorChannel.trySend(Unit)
+            }
+        }
+    }
+
     fun refresh() {
         viewModelScope.launch {
             try {

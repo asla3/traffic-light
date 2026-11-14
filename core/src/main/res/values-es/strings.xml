@@ -161,7 +161,7 @@
     <string name="plan_waiting_activation">Pendiente de activación</string>
     <string name="plan_expired">Plan vencido</string>
     <string name="plan_save_error">No se pudo guardar el plan. Inténtalo de nuevo.</string>
-    <string name="plan_activation_error">No se pudo iniciar el paquetico. Inténtalo de nuevo.</string>
+    <string name="plan_activation_error">No se pudo actualizar el paquetico. Inténtalo de nuevo.</string>
     <string name="plan_start_now">Iniciar paquetico ahora</string>
     <string name="plan_start_new">Iniciar otro paquetico</string>
     <string name="plan_start_new_confirmation">Esto reemplaza el paquetico actual y empieza un saldo nuevo ahora.</string>
@@ -179,4 +179,6 @@
     <string name="plan_tasker_access_description">Usa el token en un intent de Tasker para iniciar un paquetico o agregar un bono a esta línea.</string>
     <string name="plan_tasker_token">Token de Tasker</string>
     <string name="plan_tasker_copy">Copiar</string>
+    <string name="plan_end_now">Finalizar paquetico ahora</string>
+    <string name="plan_end_confirmation">El paquetico principal deja de registrar consumo ahora. El bono de fin de semana sigue disponible si está activo.</string>
 </resources>

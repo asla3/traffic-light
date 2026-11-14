@@ -128,8 +128,22 @@ class DataPlanManager(
         true
     }
 
+    suspend fun endManualPlan(subscriber: String, startedAt: Long): Boolean = dataMutex.withLock {
+        val plan = dao.getByHash(subscriber) ?: return@withLock false
+        if (!plan.configured || !plan.manualActivation || startedAt <= 0L || plan.startDate != startedAt) {
+            return@withLock false
+        }
+        val now = System.currentTimeMillis()
+        if (!plan.isMainActive(now)) return@withLock true
+
+        invalidateSnapshot(subscriber)
+        dao.add(plan.copy(endedAt = maxOf(now, startedAt + 1)))
+        true
+    }
+
     private fun DataPlan.startPackage(startedAt: Long): DataPlan = copy(
         startDate = startedAt,
+        endedAt = 0,
         lastUpdateStamp = if (extras.isEmpty()) startedAt else lastUpdateStamp,
         mainDataUsed = 0,
         lastSafetyState = -1,

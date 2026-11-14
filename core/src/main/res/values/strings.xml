@@ -234,7 +234,7 @@
     <string name="plan_waiting_activation">Waiting for activation</string>
     <string name="plan_expired">Plan expired</string>
     <string name="plan_save_error">Couldn’t save the plan. Please try again.</string>
-    <string name="plan_activation_error">Couldn’t start the package. Please try again.</string>
+    <string name="plan_activation_error">Couldn’t update the package. Please try again.</string>
     <string name="plan_start_now">Start package now</string>
     <string name="plan_start_new">Start a new package</string>
     <string name="plan_start_new_confirmation">This replaces the current package and starts a fresh allowance now.</string>
@@ -252,4 +252,6 @@
     <string name="plan_tasker_access_description">Use the token in a Tasker intent to start a package or add a bonus for this line.</string>
     <string name="plan_tasker_token">Tasker token</string>
     <string name="plan_tasker_copy">Copy</string>
+    <string name="plan_end_now">End package now</string>
+    <string name="plan_end_confirmation">The main package stops tracking now. Any active weekend bonus stays available.</string>
 </resources>
