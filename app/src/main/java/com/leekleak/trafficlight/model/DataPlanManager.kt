@@ -99,7 +99,7 @@ class DataPlanManager(
         true
     }
 
-    suspend fun addWeekendBonusFromIntent(
+    suspend fun addWeekendBonus(
         subscriber: String,
         bonus: DataPlanExtra,
         useSavedPreset: Boolean = false,

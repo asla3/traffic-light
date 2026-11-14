@@ -50,6 +50,8 @@ A package in **Start manually** mode expires at the end of its duration and wait
 
 ### Add a confirmed weekend bonus
 
+On **Data Plans**, the selected SIM has a **Weekend bonus** card. Tap **Start bonus** after your carrier confirms the allowance. The app pre-fills the saved values and starts tracking when you confirm. You can adjust the amount and duration for that activation.
+
 In **Configure plan → Weekend bonus preset**, save the allowance in MB and the duration in hours. The default is **1500 MB for 48 hours**. A Saturday 10:45 a.m. start expires Monday at 10:45 a.m. in Santo Domingo. Editing the preset applies to the next activation.
 
 Action `com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS`

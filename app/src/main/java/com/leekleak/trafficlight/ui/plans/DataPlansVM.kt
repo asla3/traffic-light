@@ -7,6 +7,7 @@ import com.leekleak.trafficlight.charts.ActivityDay
 import com.leekleak.trafficlight.database.AppPreferenceRepo
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataPlan
+import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
 import com.leekleak.trafficlight.model.DataPlanManager
 import com.leekleak.trafficlight.model.PermissionManager
@@ -93,6 +94,21 @@ class DataPlansVM(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to end manual data plan")
+                activationErrorChannel.trySend(Unit)
+            }
+        }
+    }
+
+    fun startWeekendBonus(plan: DataPlan, bonus: DataPlanExtra) {
+        viewModelScope.launch {
+            try {
+                if (!dataPlanManager.addWeekendBonus(plan.hashedSubscriberID, bonus)) {
+                    activationErrorChannel.trySend(Unit)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to start weekend bonus")
                 activationErrorChannel.trySend(Unit)
             }
         }

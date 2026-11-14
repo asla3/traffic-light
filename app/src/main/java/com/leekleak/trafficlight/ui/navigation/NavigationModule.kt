@@ -37,6 +37,7 @@ val navigationModule = module {
             goToPlanConfig = { plan -> navigator.goTo(PlanConfigKey(plan)) },
             startManualPlan = viewModel::startManualPlan,
             endManualPlan = viewModel::endManualPlan,
+            startWeekendBonus = viewModel::startWeekendBonus,
             activationErrors = viewModel.activationErrors,
             refresh = viewModel::refresh
         )

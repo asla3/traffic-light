@@ -15,6 +15,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 class PlanNotification(
     serviceScope: CoroutineScope,
@@ -55,14 +59,24 @@ class PlanNotification(
     private suspend fun updateNotification() {
         val dataPlan = dataPlanManager.getPlan(hashedSubscriberID) ?: return
         val snapshot = dataPlanManager.getSnapshot(dataPlan)
-        val dataSize = DataSize(snapshot.mainDataUsed)
-        val dataSizeMax = dataPlan.mainDataSize
+        val now = System.currentTimeMillis()
+        val bonus = if (dataPlan.isMainActive(now)) null else snapshot.activeWeekendBonus(now)
+        val dataSize = DataSize(bonus?.dataUsed ?: snapshot.mainDataUsed)
+        val dataSizeMax = bonus?.dataAmount ?: dataPlan.mainDataSize
+        val metric = bonus != null || sizeMetric
+        val status = if (bonus == null) {
+            dataPlan.resetString(context)
+        } else {
+            val expiry = Instant.ofEpochMilli(bonus.expiryStamp).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+            context.getString(R.string.plan_bonus_notification_expiry, expiry)
+        }
         val progress = if (dataSizeMax.byteValue != 0L) dataSize.byteValue.toDouble() / dataSizeMax.byteValue.toDouble() else 0.0
 
-        val data = dataSize.toString(metric = sizeMetric)
+        val data = dataSize.toString(metric = metric)
         val speed = data.substringBefore(" ")
         val unit = data.substringAfter(" ")
-        val maxString = if (dataPlan.mainDataSize.byteValue!=0L) "/${dataSizeMax.toString(metric = sizeMetric)}" else ""
+        val maxString = if (dataSizeMax.byteValue != 0L) "/${dataSizeMax.toString(metric = metric)}" else ""
         notification =
             (
                 if (dataPlan.liveNotification) {
@@ -79,14 +93,16 @@ class PlanNotification(
                 }
                 else  {
                     setSmallIcon(simIconRes(dataPlan.simIndex))
-                    setShortCriticalText(dataSize.toString(metric = sizeMetric))
+                    setShortCriticalText(dataSize.toString(metric = metric))
                 }
-                if (dataPlan.mainDataSize.byteValue != 0L) {
-                    setProgress(100, (progress*100).toInt(), false)
+                if (dataSizeMax.byteValue != 0L) {
+                    setProgress(100, (progress * 100).toInt().coerceIn(0, 100), false)
+                } else {
+                    setProgress(0, 0, false)
                 }
             }
-            .setContentTitle("${dataSize.toString(metric = sizeMetric)}$maxString")
-            .setContentText(dataPlan.resetString(context))
+            .setContentTitle("${dataSize.toString(metric = metric)}$maxString")
+            .setContentText(status)
             .build()
         notifySafely(notificationId, notification)
     }

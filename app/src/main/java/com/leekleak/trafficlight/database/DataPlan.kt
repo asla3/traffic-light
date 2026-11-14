@@ -28,6 +28,9 @@ data class DataPlanSnapshot(
     val extras: List<DataPlanExtra> = emptyList(),
     val computedAt: Long = 0
 ) {
+    fun activeWeekendBonus(at: Long): DataPlanExtra? =
+        extras.firstOrNull { it.weekendBonus && !it.expired && it.startStamp <= at && at < it.expiryStamp }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DataPlanSnapshot) return false

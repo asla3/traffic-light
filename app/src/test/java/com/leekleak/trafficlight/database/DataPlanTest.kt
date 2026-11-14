@@ -530,6 +530,27 @@ class DataPlanTest {
         assertEquals(300L, snapshot.extras.single().dataUsed)
     }
 
+    @Test
+    fun `active weekend bonus respects both time boundaries and excludes ordinary extras`() {
+        val start = 1_000L
+        val expiry = 2_000L
+        val bonus = DataPlanExtra(
+            dataAmount = DataSize(1_500),
+            dataUsed = 1_500,
+            startStamp = start,
+            expiryStamp = expiry,
+            weekendBonus = true,
+        )
+        val ordinaryExtra = bonus.copy(weekendBonus = false)
+        val snapshot = DataPlanSnapshot(extras = listOf(ordinaryExtra, bonus))
+
+        assertEquals(null, snapshot.activeWeekendBonus(start - 1))
+        assertEquals(bonus, snapshot.activeWeekendBonus(start))
+        assertEquals(bonus, snapshot.activeWeekendBonus(expiry - 1))
+        assertEquals(null, snapshot.activeWeekendBonus(expiry))
+        assertEquals(null, snapshot.copy(extras = listOf(bonus.copy(expired = true))).activeWeekendBonus(start))
+    }
+
     private fun setBucketFields(bucket: NetworkStats.Bucket, uid: Int = 0, txBytes: Long = 0, rxBytes: Long = 0, startTime: Long = 0, endTime: Long = 0) {
         val fields = NetworkStats.Bucket::class.java.declaredFields
         fields.forEach { field ->

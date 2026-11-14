@@ -57,7 +57,7 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
                 val accepted = when (request) {
                     is PlanRequest.EndMain -> dataPlanManager.endManualPlan(subscriber, request.start)
                     is PlanRequest.Main -> dataPlanManager.startManualPlanFromIntent(subscriber, request.start)
-                    is PlanRequest.Bonus -> dataPlanManager.addWeekendBonusFromIntent(
+                    is PlanRequest.Bonus -> dataPlanManager.addWeekendBonus(
                         subscriber, request.extra, request.useSavedPreset,
                     )
                 }

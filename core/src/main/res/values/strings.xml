@@ -260,4 +260,10 @@
     <string name="plan_weekend_bonus_allowance_mb">Allowance (MB)</string>
     <string name="plan_weekend_bonus_duration_hours">Duration (hours)</string>
     <string name="plan_extra_expires_at">Expires %1$s at %2$s</string>
+    <string name="plan_bonus_notification_expiry">Weekend bonus expires %1$s</string>
+    <string name="plan_bonus_start">Start bonus</string>
+    <string name="plan_bonus_remaining">%1$s of %2$s remaining</string>
+    <string name="plan_bonus_starts_at">Starts %1$s</string>
+    <string name="plan_bonus_inactive">Inactive</string>
+    <string name="plan_bonus_start_description">Start tracking now after your carrier confirms the bonus. Changes here apply to this activation.</string>
 </resources>

@@ -36,47 +36,68 @@ internal fun WeekendBonusPresetPreference(subscriber: String) {
         onClick = { showEditor = true },
     )
     if (showEditor) {
-        var megabytes by rememberSaveable { mutableStateOf(preset.megabytes.toString()) }
-        var hours by rememberSaveable { mutableStateOf(preset.hours.toString()) }
-        val amount = megabytes.toIntOrNull()?.takeIf { it > 0 }
-        val duration = hours.toIntOrNull()?.takeIf { it > 0 }
-        AlertDialog(
-            onDismissRequest = { showEditor = false },
-            title = { Text(title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.plan_weekend_bonus_preset_description))
-                    OutlinedTextField(
-                        value = megabytes,
-                        onValueChange = { if (it.all(Char::isDigit)) megabytes = it },
-                        label = { Text(stringResource(R.string.plan_weekend_bonus_allowance_mb)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = hours,
-                        onValueChange = { if (it.all(Char::isDigit)) hours = it },
-                        label = { Text(stringResource(R.string.plan_weekend_bonus_duration_hours)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = amount != null && duration != null,
-                    onClick = {
-                        if (amount != null && duration != null) {
-                            preset = WeekendBonusPreset(amount, duration)
-                            presets.save(subscriber, preset)
-                            showEditor = false
-                        }
-                    },
-                ) { Text(stringResource(R.string.save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditor = false }) { Text(stringResource(R.string.cancel)) }
+        WeekendBonusPresetDialog(
+            preset = preset,
+            title = title,
+            description = stringResource(R.string.plan_weekend_bonus_preset_description),
+            confirmLabel = stringResource(R.string.save),
+            onDismiss = { showEditor = false },
+            onConfirm = {
+                preset = it
+                presets.save(subscriber, it)
+                showEditor = false
             },
         )
     }
+}
+
+@Composable
+internal fun WeekendBonusPresetDialog(
+    preset: WeekendBonusPreset,
+    title: String,
+    description: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (WeekendBonusPreset) -> Unit,
+) {
+    var megabytes by rememberSaveable { mutableStateOf(preset.megabytes.toString()) }
+    var hours by rememberSaveable { mutableStateOf(preset.hours.toString()) }
+    val amount = megabytes.toIntOrNull()?.takeIf { it > 0 }
+    val duration = hours.toIntOrNull()?.takeIf { it > 0 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(description)
+                OutlinedTextField(
+                    value = megabytes,
+                    onValueChange = { if (it.all(Char::isDigit)) megabytes = it },
+                    label = { Text(stringResource(R.string.plan_weekend_bonus_allowance_mb)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = hours,
+                    onValueChange = { if (it.all(Char::isDigit)) hours = it },
+                    label = { Text(stringResource(R.string.plan_weekend_bonus_duration_hours)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amount != null && duration != null,
+                onClick = {
+                    if (amount != null && duration != null) {
+                        onConfirm(WeekendBonusPreset(amount, duration))
+                    }
+                },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }

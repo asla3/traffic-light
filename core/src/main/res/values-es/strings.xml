@@ -187,4 +187,10 @@
     <string name="plan_weekend_bonus_allowance_mb">Datos (MB)</string>
     <string name="plan_weekend_bonus_duration_hours">Duración (horas)</string>
     <string name="plan_extra_expires_at">Vence el %1$s a las %2$s</string>
+    <string name="plan_bonus_notification_expiry">El bono de fin de semana vence el %1$s</string>
+    <string name="plan_bonus_start">Iniciar bono</string>
+    <string name="plan_bonus_remaining">Quedan %1$s de %2$s</string>
+    <string name="plan_bonus_starts_at">Empieza el %1$s</string>
+    <string name="plan_bonus_inactive">Inactivo</string>
+    <string name="plan_bonus_start_description">Empieza a registrar el consumo cuando tu operador confirme el bono. Estos cambios se aplican a esta activación.</string>
 </resources>

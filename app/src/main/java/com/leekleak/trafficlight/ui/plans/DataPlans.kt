@@ -85,6 +85,7 @@ import com.leekleak.trafficlight.charts.AppGraph
 import com.leekleak.trafficlight.charts.ExtraGraph
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataPlan
+import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
 import com.leekleak.trafficlight.ui.settings.InfoCard
 import kotlinx.coroutines.launch
@@ -104,6 +105,7 @@ fun DataPlans(
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
+    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
     activationErrors: Flow<Unit>,
     refresh: () -> Unit,
 ) {
@@ -146,6 +148,7 @@ fun DataPlans(
                     goToPlanConfig = goToPlanConfig,
                     startManualPlan = startManualPlan,
                     endManualPlan = endManualPlan,
+                    startWeekendBonus = startWeekendBonus,
                 )
             } else {
                 DataPlansSinglePane(
@@ -157,6 +160,7 @@ fun DataPlans(
                     goToPlanConfig = goToPlanConfig,
                     startManualPlan = startManualPlan,
                     endManualPlan = endManualPlan,
+                    startWeekendBonus = startWeekendBonus,
                 )
             }
             SnackbarHost(
@@ -177,6 +181,7 @@ private fun DataPlansSinglePane(
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
+    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Column(
@@ -199,7 +204,8 @@ private fun DataPlansSinglePane(
             uiState = uiState,
             onConfigurePlan = goToPlanConfig,
             onStartManualPlan = startManualPlan,
-            onEndManualPlan = endManualPlan
+            onEndManualPlan = endManualPlan,
+            onStartWeekendBonus = startWeekendBonus,
         )
     }
 }
@@ -213,6 +219,7 @@ private fun DataPlansTwoPane(
     goToPlanConfig: (DataPlan) -> Unit,
     startManualPlan: (DataPlan) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
+    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Row(
@@ -269,6 +276,7 @@ private fun DataPlansTwoPane(
                 onConfigurePlan = goToPlanConfig,
                 onStartManualPlan = startManualPlan,
                 onEndManualPlan = endManualPlan,
+                onStartWeekendBonus = startWeekendBonus,
             )
         }
     }
@@ -398,6 +406,7 @@ private fun DataPlanInsights(
     onConfigurePlan: (DataPlan) -> Unit,
     onStartManualPlan: (DataPlan) -> Unit,
     onEndManualPlan: (DataPlan) -> Unit,
+    onStartWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
     shape: Shape = shelfShape
 ) {
     val contentPadding = PaddingValues(
@@ -482,6 +491,15 @@ private fun DataPlanInsights(
                 }
             }
         }
+        if (plan != null && plan.configured) {
+            item(key = "weekend_bonus") {
+                WeekendBonusCard(
+                    plan = plan,
+                    snapshot = snapshot,
+                    onStart = { bonus -> onStartWeekendBonus(plan, bonus) },
+                )
+            }
+        }
         if (plan != null && snapshot != null) {
             if (plan.note.isNotEmpty()) {
                 item(key = "note") {
@@ -531,7 +549,7 @@ private fun LazyListScope.configurePlanItem(
 }
 
 private fun LazyListScope.extras(snapshot: DataPlanSnapshot) {
-    val activeExtras = snapshot.extras.filter { !it.expired }
+    val activeExtras = snapshot.extras.filter { !it.expired && !it.weekendBonus }
     if (activeExtras.isEmpty()) return
 
     item(key = "extras") {
