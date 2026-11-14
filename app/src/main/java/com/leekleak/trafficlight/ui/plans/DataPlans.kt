@@ -25,7 +25,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -86,6 +90,7 @@ import com.leekleak.trafficlight.ui.settings.InfoCard
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.Flow
 
 private val DataPlansUiState.showShizukuHint: Boolean
     get() = BuildConfig.SHIZUKU && !shizukuTracking
@@ -97,6 +102,8 @@ fun DataPlans(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan) -> Unit,
+    activationErrors: Flow<Unit>,
     refresh: () -> Unit,
 ) {
     LifecycleResumeEffect(Unit) {
@@ -117,28 +124,41 @@ fun DataPlans(
         .windowSizeClass
         .isWidthAtLeastBreakpoint(600)
 
+    val snackbar = remember { SnackbarHostState() }
+    val activationError = stringResource(R.string.plan_activation_error)
+    LaunchedEffect(activationErrors) {
+        activationErrors.collect { snackbar.showSnackbar(activationError) }
+    }
     HazeScaffold(
         title = stringResource(R.string.data_plans),
         scrollState = null,
         backAction = BackAction.None,
         extraPadding = LocalNavigationBarPadding.current,
     ) { paddingValues ->
-        if (isWidescreen) {
-            DataPlansTwoPane(
-                paddingValues = paddingValues,
-                uiState = uiState,
-                selectDataPlan = selectDataPlan,
-                grantShizuku = grantShizuku,
-                goToPlanConfig = goToPlanConfig,
-            )
-        } else {
-            DataPlansSinglePane(
-                paddingValues = paddingValues,
-                initialPlanHash = initialPlanHash,
-                uiState = uiState,
-                selectDataPlan = selectDataPlan,
-                grantShizuku = grantShizuku,
-                goToPlanConfig = goToPlanConfig,
+        Box(Modifier.fillMaxSize()) {
+            if (isWidescreen) {
+                DataPlansTwoPane(
+                    paddingValues = paddingValues,
+                    uiState = uiState,
+                    selectDataPlan = selectDataPlan,
+                    grantShizuku = grantShizuku,
+                    goToPlanConfig = goToPlanConfig,
+                    startManualPlan = startManualPlan,
+                )
+            } else {
+                DataPlansSinglePane(
+                    paddingValues = paddingValues,
+                    initialPlanHash = initialPlanHash,
+                    uiState = uiState,
+                    selectDataPlan = selectDataPlan,
+                    grantShizuku = grantShizuku,
+                    goToPlanConfig = goToPlanConfig,
+                    startManualPlan = startManualPlan,
+                )
+            }
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = paddingValues.calculateBottomPadding()),
             )
         }
     }
@@ -152,6 +172,7 @@ private fun DataPlansSinglePane(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Column(
@@ -172,7 +193,8 @@ private fun DataPlansSinglePane(
         DataPlanInsights(
             bottomPadding = paddingValues.calculateBottomPadding(),
             uiState = uiState,
-            onConfigurePlan = goToPlanConfig
+            onConfigurePlan = goToPlanConfig,
+            onStartManualPlan = startManualPlan
         )
     }
 }
@@ -184,6 +206,7 @@ private fun DataPlansTwoPane(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Row(
@@ -237,7 +260,8 @@ private fun DataPlansTwoPane(
                     .weight(1f)
                     .padding(bottom = paddingValues.calculateBottomPadding()),
                 shape = MaterialTheme.shapes.large,
-                onConfigurePlan = goToPlanConfig
+                onConfigurePlan = goToPlanConfig,
+                onStartManualPlan = startManualPlan
             )
         }
     }
@@ -365,6 +389,7 @@ private fun DataPlanInsights(
     bottomPadding: Dp = 16.dp,
     uiState: DataPlansUiState,
     onConfigurePlan: (DataPlan) -> Unit,
+    onStartManualPlan: (DataPlan) -> Unit,
     shape: Shape = shelfShape
 ) {
     val contentPadding = PaddingValues(
@@ -388,6 +413,40 @@ private fun DataPlanInsights(
         val plan = uiState.selectedPlan
         val snapshot = uiState.planSnapshots[plan]
         if (plan?.configured == false) configurePlanItem(plan, onConfigurePlan)
+        if (plan != null && plan.configured && plan.manualActivation) {
+            item(key = "start_manual_plan") {
+                var confirmRestart by rememberSaveable(plan.hashedSubscriberID) { mutableStateOf(false) }
+                val active = plan.isMainActive()
+                FilledTonalButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (active) confirmRestart = true else onStartManualPlan(plan)
+                    },
+                ) {
+                    Text(stringResource(if (active) R.string.plan_start_new else R.string.plan_start_now))
+                }
+                if (confirmRestart) {
+                    AlertDialog(
+                        onDismissRequest = { confirmRestart = false },
+                        title = { Text(stringResource(R.string.plan_start_new)) },
+                        text = { Text(stringResource(R.string.plan_start_new_confirmation)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmRestart = false
+                                onStartManualPlan(plan)
+                            }) {
+                                Text(stringResource(R.string.plan_start_now))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmRestart = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        },
+                    )
+                }
+            }
+        }
         if (plan != null && snapshot != null) {
             if (plan.note.isNotEmpty()) {
                 item(key = "note") {
@@ -404,7 +463,9 @@ private fun DataPlanInsights(
             if (plan.mainDataSize.byteValue > 0) usageInsights(uiState)
             extras(snapshot)
             uiState.topApps?.let { topApps(it) }
-            if (plan.mainDataSize.byteValue > 0) budgetInsights(uiState)
+            if (plan.mainDataSize.byteValue > 0 && plan.isMainActive() && !plan.isFreeWeekend()) {
+                budgetInsights(uiState)
+            }
             uiState.activityUsage?.let { activity(it, plan) }
         }
         if (plan?.configured == true) configurePlanItem(plan, onConfigurePlan)
@@ -575,7 +636,9 @@ private fun LazyListScope.activity(days: List<ActivityDay>, plan: DataPlan) {
             Column(Modifier.card(colorScheme.surface)) {
                 ActivityGraph(
                     data = days,
-                    periodStart = plan.getStartDate().toLocalDate().takeIf { plan.configured },
+                    periodStart = plan.getStartDate().toLocalDate().takeIf {
+                        plan.configured && (!plan.manualActivation || plan.startDate != 0L)
+                    },
                     selectedDate = selectedDay?.date,
                     onSelectDate = { selectedEpochDay = it.toEpochDay() },
                 )

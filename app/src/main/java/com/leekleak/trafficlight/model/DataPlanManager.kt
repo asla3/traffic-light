@@ -70,7 +70,41 @@ class DataPlanManager(
         dao.delete(hashedSubscriberID)
     }
 
-    suspend fun saveConfiguredPlan(plan: DataPlan): DataPlan = dataMutex.withLock {
+    suspend fun startManualPlan(hashedSubscriberID: String) = dataMutex.withLock {
+        val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock
+        if (!plan.configured || !plan.manualActivation) return@withLock
+        val now = System.currentTimeMillis()
+        val started = plan.copy(
+            startDate = now,
+            lastUpdateStamp = if (plan.extras.isEmpty()) now else plan.lastUpdateStamp,
+            mainDataUsed = 0,
+            lastSafetyState = -1,
+            budgetOvershotNotified = false,
+        )
+        val (updated, snapshot) = started.updateUsageAndSnapshot(networkUsageManager)
+        dao.add(updated)
+        snapshotCacheMutex.withLock {
+            snapshotCache[hashedSubscriberID] = snapshot
+            _snapshots.value = snapshotCache.toMap()
+        }
+    }
+
+    // Refreshes and plan activation can overlap with a notification check.
+    suspend fun saveWarningState(expected: DataPlan, updated: DataPlan) = dataMutex.withLock {
+        if (dao.getByHash(expected.hashedSubscriberID) == expected) dao.add(updated)
+    }
+
+    suspend fun saveConfiguredPlan(plan: DataPlan, rebuildUsage: Boolean = false): DataPlan = dataMutex.withLock {
+        if (rebuildUsage) {
+            val updated = computeUsage(plan, resetUsage = true).plan.copy(
+                configured = true,
+                lastSafetyState = -1,
+                budgetOvershotNotified = false,
+            )
+            invalidateSnapshot(updated.hashedSubscriberID)
+            dao.add(updated)
+            return@withLock updated
+        }
         val (updatedPlan, snapshot) = withContext(Dispatchers.Default) {
             plan.updateUsageAndSnapshot(networkUsageManager)
         }
@@ -83,7 +117,7 @@ class DataPlanManager(
         val expiry = plan.getStartDate(true)
 
         val planToSave = plan.copy(
-            mainDataUsed = plan.mainDataUsed - volatileMain,
+            mainDataUsed = if (plan.manualActivation && plan.startDate == 0L) 0L else plan.mainDataUsed - volatileMain,
             extras = plan.extras.map {
                 it.copy(dataUsed = it.dataUsed - (volatileExtras[it.id] ?: 0L))
             },
@@ -104,7 +138,7 @@ class DataPlanManager(
             plan.copy(
                 mainDataUsed = 0,
                 lastUpdateStamp = 0,
-                extras = plan.extras.map { it.copy(dataUsed = 0) },
+                extras = plan.extras.map { it.copy(dataUsed = 0, expired = false) },
                 mainStartStamp = plan.getStartDate(false).toTimestamp(),
                 mainExpiryStamp = plan.getStartDate(true).toTimestamp(),
             )
@@ -120,24 +154,24 @@ class DataPlanManager(
     suspend fun getSnapshot(
         plan: DataPlan,
         maxAgeMs: Long = SNAPSHOT_UPDATE_MS
-    ): DataPlanSnapshot {
+    ): DataPlanSnapshot = dataMutex.withLock {
         val now = System.currentTimeMillis()
-        if (maxAgeMs > 0) {
-            snapshotCacheMutex.withLock {
-                snapshotCache[plan.hashedSubscriberID]
-                    ?.takeIf { now - it.computedAt <= maxAgeMs }
-                    ?.let { return it }
-            }
+        val cachedSnapshot = snapshotCacheMutex.withLock {
+            snapshotCache[plan.hashedSubscriberID]
+        }
+        if (maxAgeMs > 0 && cachedSnapshot != null && now - cachedSnapshot.computedAt <= maxAgeMs) {
+            return@withLock cachedSnapshot
         }
 
+        val currentPlan = dao.getByHash(plan.hashedSubscriberID) ?: plan
         val snapshot = withContext(Dispatchers.Default) {
-            plan.getUsageSnapshot(networkUsageManager)
+            currentPlan.getUsageSnapshot(networkUsageManager)
         }
         snapshotCacheMutex.withLock {
             snapshotCache[plan.hashedSubscriberID] = snapshot
             _snapshots.value = snapshotCache.toMap()
         }
-        return snapshot
+        snapshot
     }
 
     suspend fun getSnapshots(

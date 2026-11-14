@@ -10,7 +10,10 @@ import com.leekleak.trafficlight.database.DataPlan
 import com.leekleak.trafficlight.database.DataPlanSnapshot
 import com.leekleak.trafficlight.model.DataPlanManager
 import com.leekleak.trafficlight.model.PermissionManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -60,6 +63,22 @@ class DataPlansVM(
                         Timber.e(e, "Failed to load data plan snapshots")
                     }
                 }
+            }
+        }
+    }
+
+    private val activationErrorChannel = Channel<Unit>(Channel.CONFLATED)
+    val activationErrors = activationErrorChannel.receiveAsFlow()
+
+    fun startManualPlan(plan: DataPlan) {
+        viewModelScope.launch {
+            try {
+                dataPlanManager.startManualPlan(plan.hashedSubscriberID)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to start manual data plan")
+                activationErrorChannel.trySend(Unit)
             }
         }
     }

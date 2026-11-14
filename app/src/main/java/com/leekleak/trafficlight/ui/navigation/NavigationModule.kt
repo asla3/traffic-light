@@ -35,6 +35,8 @@ val navigationModule = module {
             selectDataPlan = viewModel::selectDataPlan,
             grantShizuku = viewModel::grantShizuku,
             goToPlanConfig = { plan -> navigator.goTo(PlanConfigKey(plan)) },
+            startManualPlan = viewModel::startManualPlan,
+            activationErrors = viewModel.activationErrors,
             refresh = viewModel::refresh
         )
     }

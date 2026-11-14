@@ -49,6 +49,9 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -184,6 +187,15 @@ fun DataPlanConfig(
 
     val newPlan by viewModel.newPlan.collectAsStateWithLifecycle()
     val canEstimate by viewModel.canEstimate.collectAsStateWithLifecycle()
+    val saveError by viewModel.saveError.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val saveErrorText = stringResource(R.string.plan_save_error)
+    LaunchedEffect(saveError) {
+        if (saveError) {
+            snackbar.showSnackbar(saveErrorText)
+            viewModel.dismissSaveError()
+        }
+    }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val showForegroundNotificationWarning by viewModel.showForegroundNotificationWarning.collectAsStateWithLifecycle()
@@ -215,14 +227,14 @@ fun DataPlanConfig(
 
     Scaffold(
         modifier = Modifier.clearFocusOnTap(),
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 FloatingActionButton(
                     modifier = Modifier.padding(16.dp).align(Alignment.BottomEnd),
                     onClick = {
-                        viewModel.save()
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                        navigator.goBack()
+                        viewModel.save { navigator.goBack() }
                     }
                 ) {
                     Icon(
@@ -293,7 +305,9 @@ fun DataPlanConfig(
                         text = stringResource(R.string.estimate_usage)
                     )
                 }
-                UsageInputPreference(newPlan) { usage -> viewModel.updatePlan { it.copy(mainDataUsed = usage) } }
+                if (!newPlan.manualActivation || newPlan.startDate != 0L) {
+                    UsageInputPreference(newPlan) { usage -> viewModel.updatePlan { it.copy(mainDataUsed = usage) } }
+                }
                 ExtrasConfig(newPlan) { plan -> viewModel.updatePlan { it.copy(extras = plan.extras) } }
             }
             categoryTitleSmall { stringResource(R.string.zero_rated_apps) }
@@ -589,7 +603,16 @@ private fun LazyListScope.typeConfig(
                         )
                     },
                     onCheckedChange = {
-                        onPlanChange(plan.copy(interval = TimeInterval.MONTH))
+                        onPlanChange(plan.copy(
+                            interval = TimeInterval.MONTH,
+                            manualActivation = false,
+                            pauseExpiryOnWeekends = false,
+                            startDate = if (plan.manualActivation) {
+                                LocalDate.now().withDayOfMonth(1).toTimestamp()
+                            } else {
+                                plan.startDate
+                            },
+                        ))
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                     },
                     weight = 1f,
@@ -608,6 +631,39 @@ private fun LazyListScope.typeConfig(
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                     },
                     weight = 1f,
+                )
+            }
+
+            if (interval == TimeInterval.DAY) {
+                SwitchPreference(
+                    title = stringResource(R.string.plan_manual_activation),
+                    summary = stringResource(R.string.plan_manual_activation_description),
+                    icon = R.drawable.repeat,
+                    value = plan.manualActivation,
+                    onValueChanged = { manual ->
+                        onPlanChange(plan.copy(
+                            manualActivation = manual,
+                            pauseExpiryOnWeekends = manual && plan.pauseExpiryOnWeekends,
+                            startDate = if (manual) 0L else LocalDate.now().toTimestamp(),
+                            mainDataUsed = 0L,
+                        ))
+                    }
+                )
+            }
+            SwitchPreference(
+                title = stringResource(R.string.plan_weekend_data_free),
+                summary = stringResource(R.string.plan_weekend_data_free_description),
+                icon = R.drawable.calendar_month,
+                value = plan.weekendDataFree,
+                onValueChanged = { onPlanChange(plan.copy(weekendDataFree = it)) }
+            )
+            if (interval == TimeInterval.DAY && plan.manualActivation) {
+                SwitchPreference(
+                    title = stringResource(R.string.plan_pause_weekend_expiry),
+                    summary = stringResource(R.string.plan_pause_weekend_expiry_description),
+                    icon = R.drawable.clock,
+                    value = plan.pauseExpiryOnWeekends,
+                    onValueChanged = { onPlanChange(plan.copy(pauseExpiryOnWeekends = it)) }
                 )
             }
 
@@ -640,13 +696,35 @@ private fun LazyListScope.typeConfig(
                             onValueChanged = { onPlanChange(plan.copy(recurring = it)) }
                         )
                     }
+                } else if (plan.manualActivation) {
+                    var days by remember { mutableStateOf(plan.intervalMultiplier.toString()) }
+                    Preference(
+                        title = stringResource(R.string.length),
+                        icon = R.drawable.length,
+                        controls = {
+                            OutlinedTextField(
+                                value = days,
+                                onValueChange = { input ->
+                                    if (input.length <= 3 && input.all(Char::isDigit)) {
+                                        days = input
+                                        val duration = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                                        onPlanChange(plan.copy(intervalMultiplier = duration))
+                                    }
+                                },
+                                modifier = Modifier.width(112.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                suffix = { Text(stringResource(R.string.days)) },
+                                singleLine = true,
+                            )
+                        }
+                    )
                 } else {
                     CustomPlanSetup(
                         newPlan = plan,
                         onChange = { date, time, multiplier ->
                             onPlanChange(
                                 plan.copy(
-                                    startDate = date.atStartOfDay().toTimestamp() + time.toSecondOfDay() * 1000,
+                                    startDate = date.atTime(time).toTimestamp(),
                                     intervalMultiplier = multiplier
                                 )
                             )

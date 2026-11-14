@@ -227,4 +227,26 @@
     <string name="aggregate_stats">Aggregate stats</string>
     <string name="no_web_browser_installed">No web browser installed</string>
     <string name="overlay">Overlay</string>
+    <string name="plan_manual_activation">Start manually</string>
+    <string name="plan_manual_activation_description">The plan expires and waits for you to start the next package.</string>
+    <string name="plan_weekend_data_free">Free weekend data</string>
+    <string name="plan_weekend_data_free_description">Exclude Saturday and Sunday mobile usage from plan allowances.</string>
+    <string name="plan_pause_weekend_expiry">Pause expiry on weekends</string>
+    <string name="plan_pause_weekend_expiry_description">Count only weekday time toward the package duration.</string>
+    <string name="plan_waiting_activation">Waiting for activation</string>
+    <string name="plan_expired">Plan expired</string>
+    <string name="plan_free_weekend">Free weekend data</string>
+    <string name="plan_save_error">Couldn’t save the plan. Please try again.</string>
+    <string name="plan_activation_error">Couldn’t start the package. Please try again.</string>
+    <string name="plan_start_now">Start package now</string>
+    <string name="plan_start_new">Start a new package</string>
+    <string name="plan_start_new_confirmation">This replaces the current package and starts a fresh allowance now.</string>
+    <plurals name="plan_expires_days">
+        <item quantity="one">Expires in %d day</item>
+        <item quantity="other">Expires in %d days</item>
+    </plurals>
+    <plurals name="plan_expires_hours">
+        <item quantity="one">Expires in %d hour</item>
+        <item quantity="other">Expires in %d hours</item>
+    </plurals>
 </resources>

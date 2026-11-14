@@ -88,6 +88,9 @@ data class DataPlan(
     @ColumnInfo val uiBackground: Int = if (simIndex != -1) simIndex + 1 else 0,
     @ColumnInfo val uiColor: Int = 0,
     @ColumnInfo val note: String = "",
+    @ColumnInfo(defaultValue = "0") val manualActivation: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val weekendDataFree: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val pauseExpiryOnWeekends: Boolean = false,
 ) {
     init {
         require(intervalMultiplier > 0) {
@@ -102,13 +105,19 @@ data class DataPlan(
     }
 
     fun getRemainingDuration(): Duration {
+        if (manualActivation && startDate == 0L) return Duration.ZERO
         val now = LocalDateTime.now()
         val startDate = getStartDate(true)
         return Duration.between(now, startDate)
     }
 
     fun resetString(context: Context): String {
+        if (manualActivation && startDate == 0L) return context.getString(R.string.plan_waiting_activation)
         val remaining = getRemainingDuration()
+        if (manualActivation && remaining <= Duration.ZERO) return context.getString(R.string.plan_expired)
+        if (isFreeWeekend()) return context.getString(R.string.plan_free_weekend)
+        val daysResource = if (manualActivation) R.plurals.plan_expires_days else R.plurals.resets_in_days
+        val hoursResource = if (manualActivation) R.plurals.plan_expires_hours else R.plurals.resets_in_hours
         val minutes = remaining.toMinutes().coerceAtLeast(0L)
         val minutesInHour = 60L
         val minutesInDay = 24 * minutesInHour
@@ -116,17 +125,31 @@ data class DataPlan(
         return if (minutes < minutesInDay) {
             val hours = ((minutes + minutesInHour - 1) / minutesInHour).coerceAtLeast(1L)
             if (hours >= 24) {
-                context.resources.getQuantityString(R.plurals.resets_in_days, 1, 1)
+                context.resources.getQuantityString(daysResource, 1, 1)
             } else {
-                context.resources.getQuantityString(R.plurals.resets_in_hours, hours.toInt(), hours)
+                context.resources.getQuantityString(hoursResource, hours.toInt(), hours)
             }
         } else {
             val days = ((minutes + minutesInDay - 1) / minutesInDay).toInt()
-            context.resources.getQuantityString(R.plurals.resets_in_days, days, days)
+            context.resources.getQuantityString(daysResource, days, days)
         }
     }
 
+    fun isMainActive(at: Long = System.currentTimeMillis()): Boolean =
+        !manualActivation || (startDate != 0L && at >= startDate && at < manualExpiry())
+
+    fun isFreeWeekend(at: Long = System.currentTimeMillis()): Boolean =
+        weekendDataFree && fromTimestamp(at).toLocalDate().isWeekend()
+
+    private fun manualExpiry(): Long =
+        if (pauseExpiryOnWeekends && interval == TimeInterval.DAY) {
+            fromTimestamp(startDate).plusWeekdayDuration(intervalMultiplier).toTimestamp()
+        } else {
+            calculateNextReset(startDate)
+        }
+
     fun getStartDate(next: Boolean = false): LocalDateTime {
+        if (manualActivation) return fromTimestamp(if (next && startDate != 0L) manualExpiry() else startDate)
         val now = LocalDateTime.now()
         val startDateTime = fromTimestamp(startDate)
         return when (interval) {
@@ -174,8 +197,24 @@ data class DataPlan(
         var plan = this
         val now = LocalDateTime.now().toTimestamp()
 
-        val currentStart = plan.getStartDate(false).toTimestamp()
-        val currentEnd = plan.getStartDate(true).toTimestamp()
+        val currentStart = if (manualActivation) startDate else getStartDate(false).toTimestamp()
+        val currentEnd = getStartDate(true).toTimestamp().takeUnless {
+            manualActivation && startDate == 0L
+        } ?: 0L
+        if (manualActivation) {
+            val firstExtra = extras.minOfOrNull { it.startStamp } ?: now
+            val firstUsage = if (startDate == 0L) firstExtra else minOf(firstExtra, startDate)
+            plan = plan.copy(
+                mainStartStamp = startDate,
+                mainExpiryStamp = currentEnd,
+                lastUpdateStamp = lastUpdateStamp.takeIf { it != 0L } ?: firstUsage.coerceAtMost(now)
+            )
+            if (plan.lastUpdateStamp >= now) return plan.markExpiredExtras(now)
+            val lastExtraExpiry = extras.maxOfOrNull { it.expiryStamp } ?: 0L
+            if (plan.lastUpdateStamp >= maxOf(currentEnd, lastExtraExpiry)) {
+                return plan.markExpiredExtras(now).copy(lastUpdateStamp = now)
+            }
+        }
 
         if (plan.lastUpdateStamp == 0L) {
             plan = plan.copy(lastUpdateStamp = currentStart)
@@ -185,51 +224,61 @@ data class DataPlan(
             plan = plan.copy(mainStartStamp = currentStart, mainExpiryStamp = currentEnd)
         }
 
-        val usageBuckets = networkUsageManager.queryDetails(DataType.Mobile.queryIndex!!, plan.decryptedID, plan.lastUpdateStamp, now)
-
         var bestEnd = plan.lastUpdateStamp
-        while (usageBuckets.hasNextBucket()) {
-            val bucket = NetworkStats.Bucket()
-            usageBuckets.getNextBucket(bucket)
-            if (bucket.endTimeStamp > now) {
-                bestEnd = maxOf(bestEnd, bucket.startTimeStamp)
-                break
+        networkUsageManager.queryDetails(
+            DataType.Mobile.queryIndex!!, plan.decryptedID, plan.lastUpdateStamp, now
+        ).use { usageBuckets ->
+            while (usageBuckets.hasNextBucket()) {
+                val bucket = NetworkStats.Bucket()
+                usageBuckets.getNextBucket(bucket)
+                if (bucket.endTimeStamp > now) {
+                    bestEnd = maxOf(bestEnd, bucket.startTimeStamp)
+                    break
+                }
+                bestEnd = maxOf(bestEnd, bucket.endTimeStamp)
             }
-            bestEnd = maxOf(bestEnd, bucket.endTimeStamp)
         }
-        usageBuckets.close()
 
-        val timelineEnd = maxOf(bestEnd, currentStart)
+        val timelineEnd = if (manualActivation) bestEnd else maxOf(bestEnd, currentStart)
 
         if (timelineEnd > plan.lastUpdateStamp) {
-            val stamps = mutableSetOf(plan.lastUpdateStamp, timelineEnd)
-            for (extra in plan.extras) {
-                if (!extra.expired) {
-                    if (extra.startStamp in (plan.lastUpdateStamp + 1)..<timelineEnd) {
-                        stamps.add(extra.startStamp)
-                    }
-                    if (extra.expiryStamp in (plan.lastUpdateStamp + 1)..<timelineEnd) {
-                        stamps.add(extra.expiryStamp)
-                    }
-                }
-            }
-
-            var nextReset = plan.mainExpiryStamp
-            while (nextReset in plan.lastUpdateStamp..timelineEnd) {
-                stamps.add(nextReset)
-                nextReset = plan.calculateNextReset(nextReset)
-            }
-
-            val sortedStamps = stamps.sorted()
-
-            for (i in 0 until sortedStamps.size - 1) {
-                plan = plan.processInterval(networkUsageManager, sortedStamps[i], sortedStamps[i + 1])
-            }
-
+            plan = plan.processUsageRange(networkUsageManager, plan.lastUpdateStamp, timelineEnd)
             plan = plan.copy(lastUpdateStamp = timelineEnd)
         }
 
-        return plan.markExpiredExtras(now)
+        // A partial Android stats bucket can still contain usage before an extra expired.
+        return plan.markExpiredExtras(if (manualActivation || weekendDataFree) bestEnd else now)
+    }
+
+    private suspend fun processUsageRange(
+        networkUsageManager: NetworkUsageManager,
+        start: Long,
+        end: Long,
+    ): DataPlan {
+        val stamps = mutableSetOf(start, end)
+        for (extra in extras) {
+            if (!extra.expired) {
+                if (extra.startStamp > start && extra.startStamp < end) stamps.add(extra.startStamp)
+                if (extra.expiryStamp > start && extra.expiryStamp < end) stamps.add(extra.expiryStamp)
+            }
+        }
+        if (manualActivation) {
+            if (mainStartStamp > start && mainStartStamp < end) stamps.add(mainStartStamp)
+            if (mainExpiryStamp > start && mainExpiryStamp < end) stamps.add(mainExpiryStamp)
+        } else {
+            var nextReset = mainExpiryStamp
+            while (nextReset in start..end) {
+                stamps.add(nextReset)
+                nextReset = calculateNextReset(nextReset)
+            }
+        }
+        if (weekendDataFree) stamps.addAll(weekendBoundaries(start, end))
+
+        var plan = this
+        for ((from, to) in stamps.sorted().zipWithNext()) {
+            plan = plan.processInterval(networkUsageManager, from, to)
+        }
+        return plan
     }
 
     private fun markExpiredExtras(now: Long): DataPlan = copy(
@@ -245,6 +294,15 @@ data class DataPlan(
     private suspend fun buildSnapshot(networkUsageManager: NetworkUsageManager): DataPlanSnapshot {
         val now = LocalDateTime.now().toTimestamp()
         val tomorrow = LocalDate.now().plusDays(1).atStartOfDay().toTimestamp()
+        if (manualActivation || weekendDataFree) {
+            val preview = if (now > lastUpdateStamp && lastUpdateStamp != 0L) {
+                processUsageRange(networkUsageManager, lastUpdateStamp, now)
+            } else {
+                this
+            }.markExpiredExtras(now)
+            return DataPlanSnapshot(preview.mainDataUsed, mainDataSizeUnit, preview.extras, now)
+        }
+
         var mainUsed = mainDataUsed
         val snapshotExtras = extras.toMutableList()
 
@@ -278,8 +336,8 @@ data class DataPlan(
     private suspend fun processInterval(networkUsageManager: NetworkUsageManager, start: Long, end: Long): DataPlan {
         var plan = this
         var currentStart = start
-        while (end > plan.mainExpiryStamp || (currentStart < plan.mainExpiryStamp && end == plan.mainExpiryStamp)) {
-            val usageBeforeReset = plan.getFilteredUsage(networkUsageManager, currentStart, plan.mainExpiryStamp, plan.decryptedID)
+        while (!manualActivation && (end > plan.mainExpiryStamp || (currentStart < plan.mainExpiryStamp && end == plan.mainExpiryStamp))) {
+            val usageBeforeReset = plan.getChargeableUsage(networkUsageManager, currentStart, plan.mainExpiryStamp)
             plan = plan.distributeUsage(usageBeforeReset, currentStart, plan.mainExpiryStamp)
 
             val nextExpiry = plan.calculateNextReset(plan.mainExpiryStamp)
@@ -306,7 +364,7 @@ data class DataPlan(
         }
 
         if (end > currentStart) {
-            val usage = plan.getFilteredUsage(networkUsageManager, currentStart, end, plan.decryptedID)
+            val usage = plan.getChargeableUsage(networkUsageManager, currentStart, end)
             plan = plan.distributeUsage(usage, currentStart, end)
         }
         return plan
@@ -318,7 +376,8 @@ data class DataPlan(
         val updatedExtras = extras.toMutableList()
         val activeIndices = updatedExtras.indices.filter { idx ->
             val extra = updatedExtras[idx]
-            extra.startStamp <= start && extra.expiryStamp >= end
+            extra.startStamp <= start && extra.expiryStamp >= end &&
+                (!extra.expired || (!manualActivation && !weekendDataFree))
         }.sortedBy { updatedExtras[it].expiryStamp }
 
         for (idx in activeIndices) {
@@ -328,9 +387,19 @@ data class DataPlan(
             updatedExtras[idx] = extra.copy(dataUsed = extra.dataUsed + used)
         }
         return copy(
-            mainDataUsed = mainDataUsed + usageToDistribute,
+            mainDataUsed = if (isMainActive(start)) mainDataUsed + usageToDistribute else mainDataUsed,
             extras = updatedExtras
         )
+    }
+
+    private suspend fun getChargeableUsage(
+        networkUsageManager: NetworkUsageManager, start: Long, end: Long,
+    ): Long {
+        if (end <= start || isFreeWeekend(start)) return 0L
+        if (!isMainActive(start) && extras.none { !it.expired && it.startStamp <= start && it.expiryStamp >= end }) {
+            return 0L
+        }
+        return getFilteredUsage(networkUsageManager, start, end, decryptedID)
     }
 
     private suspend fun getFilteredUsage(networkUsageManager: NetworkUsageManager, start: Long, end: Long, id: String?): Long {

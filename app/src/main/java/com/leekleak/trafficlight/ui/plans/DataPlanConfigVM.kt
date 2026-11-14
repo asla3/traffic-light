@@ -11,6 +11,7 @@ import com.leekleak.trafficlight.model.AppManager
 import com.leekleak.trafficlight.model.DataPlanManager
 import com.leekleak.trafficlight.model.DataUIDApp
 import com.leekleak.trafficlight.model.PermissionManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.core.annotation.InjectedParam
+import timber.log.Timber
 
 class DataPlanConfigVM (
     val appManager: AppManager,
@@ -37,7 +39,14 @@ class DataPlanConfigVM (
     val showForegroundNotificationWarning: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
-    private val estimationBaseline = MutableStateFlow(initialPlan.estimationParams)
+    private val savedParams = initialPlan.estimationParams
+    private val estimationBaseline = MutableStateFlow(savedParams)
+    private val saveErrorState = MutableStateFlow(false)
+    val saveError: StateFlow<Boolean> = saveErrorState
+    fun dismissSaveError() {
+        saveErrorState.value = false
+    }
+
     private val isEstimating = MutableStateFlow(false)
 
     val canEstimate: StateFlow<Boolean> = combine(
@@ -64,16 +73,13 @@ class DataPlanConfigVM (
 
     init {
         viewModelScope.launch {
-            val refresh = dataPlanManager.computeUsage(newPlan.value)
-            updatePlan {
-                refresh.plan.copy(
-                    mainDataUsed = refresh.snapshot.mainDataUsed,
-                    extras = refresh.snapshot.extras
-                )
-            }
-            // The usage shown on screen open is already an estimate; require a parameter change
-            // before the button becomes usable again.
-            estimationBaseline.value = newPlan.value.estimationParams
+            val refresh = dataPlanManager.computeUsage(initialPlan)
+            newPlan.compareAndSet(initialPlan, refresh.plan.copy(
+                mainDataUsed = refresh.snapshot.mainDataUsed,
+                extras = refresh.snapshot.extras.map { extra ->
+                    extra.copy(expired = refresh.plan.extras.find { it.id == extra.id }?.expired ?: extra.expired)
+                }
+            ))
         }
     }
 
@@ -81,14 +87,17 @@ class DataPlanConfigVM (
         viewModelScope.launch {
             isEstimating.value = true
             try {
-                val refresh = dataPlanManager.computeUsage(newPlan.value, resetUsage = true)
-                updatePlan {
-                    refresh.plan.copy(
-                        mainDataUsed = refresh.snapshot.mainDataUsed,
-                        extras = refresh.snapshot.extras
-                    )
+                val plan = newPlan.value
+                val refresh = dataPlanManager.computeUsage(plan, resetUsage = true)
+                val preview = refresh.plan.copy(
+                    mainDataUsed = refresh.snapshot.mainDataUsed,
+                    extras = refresh.snapshot.extras.map { extra ->
+                        extra.copy(expired = refresh.plan.extras.find { it.id == extra.id }?.expired ?: false)
+                    }
+                )
+                if (newPlan.compareAndSet(plan, preview)) {
+                    estimationBaseline.value = preview.estimationParams
                 }
-                estimationBaseline.value = newPlan.value.estimationParams
             } finally {
                 isEstimating.value = false
             }
@@ -102,10 +111,29 @@ class DataPlanConfigVM (
         }
     }
 
-    fun save() {
-        viewModelScope.launch(Dispatchers.IO) {
-            dataPlanManager.saveConfiguredPlan(newPlan.value)
-            shizukuServicesProvider.updateSimData()
+    fun save(onSaved: () -> Unit) {
+        if (isEstimating.value) return
+        viewModelScope.launch {
+            isEstimating.value = true
+            try {
+                val plan = newPlan.value
+                val baseline = savedParams
+                val accountingChanged = plan.manualActivation != baseline.manualActivation ||
+                    plan.weekendDataFree != baseline.weekendDataFree ||
+                    plan.pauseExpiryOnWeekends != baseline.pauseExpiryOnWeekends ||
+                    (plan.manualActivation && plan.intervalMultiplier != baseline.intervalMultiplier)
+                val needsEstimate = accountingChanged && plan.estimationParams != estimationBaseline.value
+                dataPlanManager.saveConfiguredPlan(plan, rebuildUsage = needsEstimate)
+                shizukuServicesProvider.updateSimData()
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to save data plan")
+                saveErrorState.value = true
+            } finally {
+                isEstimating.value = false
+            }
         }
     }
 
@@ -143,6 +171,9 @@ private data class UsageEstimationParams(
     val startDate: Long,
     val interval: TimeInterval,
     val intervalMultiplier: Int,
+    val manualActivation: Boolean,
+    val weekendDataFree: Boolean,
+    val pauseExpiryOnWeekends: Boolean,
     val excludedApps: List<Int>,
     val extras: List<ExtraParams>,
 ) {
@@ -159,6 +190,9 @@ private val DataPlan.estimationParams: UsageEstimationParams
         startDate = startDate,
         interval = interval,
         intervalMultiplier = if (interval == TimeInterval.DAY) intervalMultiplier else 1,
+        manualActivation = manualActivation,
+        weekendDataFree = weekendDataFree,
+        pauseExpiryOnWeekends = pauseExpiryOnWeekends,
         excludedApps = excludedApps.sorted(),
         extras = extras
             .map {

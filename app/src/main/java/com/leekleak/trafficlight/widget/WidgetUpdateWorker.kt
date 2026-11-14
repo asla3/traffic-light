@@ -66,8 +66,9 @@ class WidgetUpdateReceiver: BroadcastReceiver(), KoinComponent {
     }
 
     private suspend fun checkWarnings(context: Context, refreshedPlans: List<DataPlanRefresh>) {
-        val updatedPlans = refreshedPlans.mapNotNull { refreshedPlan ->
+        for (refreshedPlan in refreshedPlans) {
             var currentPlan = refreshedPlan.plan
+            if (!currentPlan.isMainActive() || currentPlan.isFreeWeekend()) continue
 
             if (currentPlan.budgetWarning && currentPlan.mainDataSize.byteValue > 0) {
                 val remainingBudget = dataPlanLogic.getRemainingDailyBudgetToday(currentPlan, refreshedPlan.snapshot)
@@ -87,10 +88,9 @@ class WidgetUpdateReceiver: BroadcastReceiver(), KoinComponent {
                     currentPlan = currentPlan.copy(lastSafetyState = stateInt)
                 }
             }
-            currentPlan.takeIf { it != refreshedPlan.plan }
-        }
-        if (updatedPlans.isNotEmpty()) {
-            dataPlanManager.addPlans(updatedPlans)
+            if (currentPlan != refreshedPlan.plan) {
+                dataPlanManager.saveWarningState(refreshedPlan.plan, currentPlan)
+            }
         }
     }
 }
