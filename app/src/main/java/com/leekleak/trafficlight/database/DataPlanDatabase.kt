@@ -28,7 +28,8 @@ data class DataPlanExtra(
     val startStamp: Long,
     val expiryStamp: Long,
     val id: String = UUID.randomUUID().toString(),
-    val expired: Boolean = false
+    val expired: Boolean = false,
+    val weekendBonus: Boolean = false,
 ) {
     val dataRemaining: Long
         get() = if (dataAmount.byteValue <= 0) {

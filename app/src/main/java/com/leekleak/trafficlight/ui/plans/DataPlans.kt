@@ -463,7 +463,7 @@ private fun DataPlanInsights(
             if (plan.mainDataSize.byteValue > 0) usageInsights(uiState)
             extras(snapshot)
             uiState.topApps?.let { topApps(it) }
-            if (plan.mainDataSize.byteValue > 0 && plan.isMainActive() && !plan.isFreeWeekend()) {
+            if (plan.mainDataSize.byteValue > 0 && plan.isMainActive()) {
                 budgetInsights(uiState)
             }
             uiState.activityUsage?.let { activity(it, plan) }

@@ -1,7 +1,5 @@
 package com.leekleak.trafficlight.database
 
-import com.leekleak.core.util.fromTimestamp
-import com.leekleak.core.util.toTimestamp
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -22,15 +20,5 @@ internal fun LocalDateTime.plusWeekdayDuration(days: Int): LocalDateTime {
             remaining -= available
         }
         cursor = midnight
-    }
-}
-
-internal fun weekendBoundaries(start: Long, end: Long): Sequence<Long> = sequence {
-    var day = fromTimestamp(start).toLocalDate().plusDays(1)
-    var midnight = day.atStartOfDay().toTimestamp()
-    while (midnight < end) {
-        if (day.isWeekend() != day.minusDays(1).isWeekend()) yield(midnight)
-        day = day.plusDays(1)
-        midnight = day.atStartOfDay().toTimestamp()
     }
 }

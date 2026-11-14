@@ -471,46 +471,63 @@ class DataPlanTest {
     }
 
     @Test
-    fun `manual package charges only active weekday usage and keeps its expired total`() = runTest {
-        val friday = LocalDateTime.of(2026, 10, 23, 15, 0)
-        val saturday = friday.plusDays(1).toLocalDate().atStartOfDay()
-        val monday = friday.plusDays(3).toLocalDate().atStartOfDay()
-        val expiry = friday.plusDays(3)
-        val now = expiry.plusDays(1)
-        setCurrentTime(now)
-
-        val mockStats = mockk<NetworkStats>(relaxed = true)
-        coEvery { networkUsageManager.queryDetails(any(), any(), any(), any()) } returns mockStats
-        every { mockStats.hasNextBucket() } returns false
-        coEvery {
-            networkUsageManager.getNetworkDataForType(any(), any(), any(), any())
-        } returns listOf(UsageData(upload = 0, download = 999))
-        coEvery {
-            networkUsageManager.getNetworkDataForType(friday.toTimestamp(), saturday.toTimestamp(), any(), any())
-        } returns listOf(UsageData(upload = 0, download = 100))
-        coEvery {
-            networkUsageManager.getNetworkDataForType(monday.toTimestamp(), expiry.toTimestamp(), any(), any())
-        } returns listOf(UsageData(upload = 0, download = 200))
-
+    fun `weekend bonus works without a main plan and has its own limit`() = runTest {
+        val start = LocalDateTime.of(2026, 10, 24, 8, 0)
+        val expiry = start.plusDays(1)
+        setCurrentTime(expiry.plusHours(1))
+        val stats = mockk<NetworkStats>(relaxed = true)
+        coEvery { networkUsageManager.queryDetails(any(), any(), any(), any()) } returns stats
+        every { stats.hasNextBucket() } returns false
+        coEvery { networkUsageManager.getNetworkDataForType(any(), any(), any(), any()) } returns
+            listOf(UsageData(upload = 0, download = 350))
         val plan = DataPlan(
             hashedSubscriberID = "hash",
             encryptedSubscriberID = "enc",
             manualActivation = true,
-            weekendDataFree = true,
-            pauseExpiryOnWeekends = true,
-            startDate = friday.toTimestamp(),
-            lastUpdateStamp = friday.minusHours(1).toTimestamp(),
-            interval = TimeInterval.DAY,
-            mainDataSize = DataSize(1_000),
-            recurring = true,
+            startDate = 0,
+            extras = listOf(
+                DataPlanExtra(
+                    dataAmount = DataSize(300),
+                    startStamp = start.toTimestamp(),
+                    expiryStamp = expiry.toTimestamp(),
+                    weekendBonus = true,
+                )
+            ),
         )
-        val (updated, snapshot) = plan.updateUsageAndSnapshot(networkUsageManager)
 
-        assertEquals(friday.toTimestamp(), updated.mainStartStamp)
-        assertEquals(expiry.toTimestamp(), updated.mainExpiryStamp)
-        assertEquals(300L, snapshot.mainDataUsed)
-        assertTrue(snapshot.extras.isEmpty())
-        assertEquals(300L, updated.getUsageSnapshot(networkUsageManager).mainDataUsed)
+        val snapshot = plan.getUsageSnapshot(networkUsageManager)
+        assertEquals(0L, snapshot.mainDataUsed)
+        assertEquals(300L, snapshot.extras.single().dataUsed)
+        assertTrue(snapshot.extras.single().expired)
+    }
+
+    @Test
+    fun `only a confirmed bonus diverts weekend usage from the main plan`() = runTest {
+        val start = LocalDateTime.of(2026, 10, 24, 8, 0)
+        val now = start.plusHours(1)
+        setCurrentTime(now)
+        val stats = mockk<NetworkStats>(relaxed = true)
+        coEvery { networkUsageManager.queryDetails(any(), any(), any(), any()) } returns stats
+        every { stats.hasNextBucket() } returns false
+        coEvery { networkUsageManager.getNetworkDataForType(any(), any(), any(), any()) } returns
+            listOf(UsageData(upload = 0, download = 350))
+        val plan = DataPlan(
+            hashedSubscriberID = "hash",
+            encryptedSubscriberID = "enc",
+            manualActivation = true,
+            startDate = start.toTimestamp(),
+            interval = TimeInterval.DAY,
+        )
+        assertEquals(350L, plan.getUsageSnapshot(networkUsageManager).mainDataUsed)
+        val bonus = DataPlanExtra(
+            dataAmount = DataSize(300),
+            startStamp = start.toTimestamp(),
+            expiryStamp = start.plusDays(1).toTimestamp(),
+            weekendBonus = true,
+        )
+        val snapshot = plan.copy(extras = listOf(bonus)).getUsageSnapshot(networkUsageManager)
+        assertEquals(50L, snapshot.mainDataUsed)
+        assertEquals(300L, snapshot.extras.single().dataUsed)
     }
 
     private fun setBucketFields(bucket: NetworkStats.Bucket, uid: Int = 0, txBytes: Long = 0, rxBytes: Long = 0, startTime: Long = 0, endTime: Long = 0) {

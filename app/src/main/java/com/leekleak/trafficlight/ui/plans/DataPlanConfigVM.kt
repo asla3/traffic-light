@@ -119,9 +119,9 @@ class DataPlanConfigVM (
                 val plan = newPlan.value
                 val baseline = savedParams
                 val accountingChanged = plan.manualActivation != baseline.manualActivation ||
-                    plan.weekendDataFree != baseline.weekendDataFree ||
                     plan.pauseExpiryOnWeekends != baseline.pauseExpiryOnWeekends ||
-                    (plan.manualActivation && plan.intervalMultiplier != baseline.intervalMultiplier)
+                    (plan.manualActivation && plan.intervalMultiplier != baseline.intervalMultiplier) ||
+                    plan.estimationParams.extras.filter { it.weekendBonus } != baseline.extras.filter { it.weekendBonus }
                 val needsEstimate = accountingChanged && plan.estimationParams != estimationBaseline.value
                 dataPlanManager.saveConfiguredPlan(plan, rebuildUsage = needsEstimate)
                 shizukuServicesProvider.updateSimData()
@@ -172,7 +172,6 @@ private data class UsageEstimationParams(
     val interval: TimeInterval,
     val intervalMultiplier: Int,
     val manualActivation: Boolean,
-    val weekendDataFree: Boolean,
     val pauseExpiryOnWeekends: Boolean,
     val excludedApps: List<Int>,
     val extras: List<ExtraParams>,
@@ -181,6 +180,7 @@ private data class UsageEstimationParams(
         val dataAmount: Long,
         val startStamp: Long,
         val expiryStamp: Long,
+        val weekendBonus: Boolean,
     )
 }
 
@@ -191,7 +191,6 @@ private val DataPlan.estimationParams: UsageEstimationParams
         interval = interval,
         intervalMultiplier = if (interval == TimeInterval.DAY) intervalMultiplier else 1,
         manualActivation = manualActivation,
-        weekendDataFree = weekendDataFree,
         pauseExpiryOnWeekends = pauseExpiryOnWeekends,
         excludedApps = excludedApps.sorted(),
         extras = extras
@@ -199,7 +198,8 @@ private val DataPlan.estimationParams: UsageEstimationParams
                 UsageEstimationParams.ExtraParams(
                     dataAmount = it.dataAmount.byteValue,
                     startStamp = it.startStamp,
-                    expiryStamp = it.expiryStamp
+                    expiryStamp = it.expiryStamp,
+                    weekendBonus = it.weekendBonus,
                 )
             }
             .sortedWith(compareBy({ it.startStamp }, { it.expiryStamp }, { it.dataAmount })),

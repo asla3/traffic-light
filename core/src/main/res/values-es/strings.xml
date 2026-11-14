@@ -156,13 +156,10 @@
     <string name="tethering">Sujeción</string>
     <string name="plan_manual_activation">Iniciar manualmente</string>
     <string name="plan_manual_activation_description">El plan vence y espera a que inicies el siguiente paquetico.</string>
-    <string name="plan_weekend_data_free">Datos gratis los fines de semana</string>
-    <string name="plan_weekend_data_free_description">El consumo del sábado y domingo no se descuenta de tus datos.</string>
     <string name="plan_pause_weekend_expiry">Pausar el vencimiento los fines de semana</string>
     <string name="plan_pause_weekend_expiry_description">Solo el tiempo de lunes a viernes cuenta para la duración del paquetico.</string>
     <string name="plan_waiting_activation">Pendiente de activación</string>
     <string name="plan_expired">Plan vencido</string>
-    <string name="plan_free_weekend">Datos gratis de fin de semana</string>
     <string name="plan_save_error">No se pudo guardar el plan. Inténtalo de nuevo.</string>
     <string name="plan_activation_error">No se pudo iniciar el paquetico. Inténtalo de nuevo.</string>
     <string name="plan_start_now">Iniciar paquetico ahora</string>
@@ -176,4 +173,6 @@
         <item quantity="one">Vence en %d hora</item>
         <item quantity="other">Vence en %d horas</item>
     </plurals>
+    <string name="plan_weekend_bonus">Bono de fin de semana</string>
+    <string name="plan_weekend_bonus_description">Registra un bono confirmado con sus propios datos y vigencia.</string>
 </resources>

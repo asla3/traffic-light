@@ -68,7 +68,7 @@ class WidgetUpdateReceiver: BroadcastReceiver(), KoinComponent {
     private suspend fun checkWarnings(context: Context, refreshedPlans: List<DataPlanRefresh>) {
         for (refreshedPlan in refreshedPlans) {
             var currentPlan = refreshedPlan.plan
-            if (!currentPlan.isMainActive() || currentPlan.isFreeWeekend()) continue
+            if (!currentPlan.isMainActive()) continue
 
             if (currentPlan.budgetWarning && currentPlan.mainDataSize.byteValue > 0) {
                 val remainingBudget = dataPlanLogic.getRemainingDailyBudgetToday(currentPlan, refreshedPlan.snapshot)

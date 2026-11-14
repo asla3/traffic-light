@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.leekleak.core.R
 import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.core.charts.GraphTheme
 import com.leekleak.core.ui.theme.LocalSizeMetric
@@ -55,8 +57,12 @@ fun ExtraGraph(
     val formatter = remember { DecimalFormat("0.#") }
     val string = remember(used, metric) { formatter.format(DataSize(used).getAsUnit(extra.unit, metric)) }
     val data = remember(extra, metric) { formatter.format(extra.dataAmount.getAsUnit(extra.unit, metric)) }
-    val stringAnnotated by remember(string, data, metric) { derivedStateOf {
+    val label = if (extra.weekendBonus) stringResource(R.string.plan_weekend_bonus) else null
+    val stringAnnotated by remember(string, data, metric, label, expirationDate) { derivedStateOf {
         buildAnnotatedString {
+            if (label != null) {
+                withStyle(style = SpanStyle(fontFamily = font2, fontSize = 14.sp)) { appendLine(label) }
+            }
             if (!showOnlyMax) {
                 withStyle(style = SpanStyle(fontFamily = font1, fontSize = 46.sp)) {
                     append("$string")

@@ -229,13 +229,10 @@
     <string name="overlay">Overlay</string>
     <string name="plan_manual_activation">Start manually</string>
     <string name="plan_manual_activation_description">The plan expires and waits for you to start the next package.</string>
-    <string name="plan_weekend_data_free">Free weekend data</string>
-    <string name="plan_weekend_data_free_description">Exclude Saturday and Sunday mobile usage from plan allowances.</string>
     <string name="plan_pause_weekend_expiry">Pause expiry on weekends</string>
     <string name="plan_pause_weekend_expiry_description">Count only weekday time toward the package duration.</string>
     <string name="plan_waiting_activation">Waiting for activation</string>
     <string name="plan_expired">Plan expired</string>
-    <string name="plan_free_weekend">Free weekend data</string>
     <string name="plan_save_error">Couldn’t save the plan. Please try again.</string>
     <string name="plan_activation_error">Couldn’t start the package. Please try again.</string>
     <string name="plan_start_now">Start package now</string>
@@ -249,4 +246,6 @@
         <item quantity="one">Expires in %d hour</item>
         <item quantity="other">Expires in %d hours</item>
     </plurals>
+    <string name="plan_weekend_bonus">Weekend bonus</string>
+    <string name="plan_weekend_bonus_description">Track a confirmed bonus with its own data limit and validity.</string>
 </resources>

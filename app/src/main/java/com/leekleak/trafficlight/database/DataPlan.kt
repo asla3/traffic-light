@@ -89,7 +89,6 @@ data class DataPlan(
     @ColumnInfo val uiColor: Int = 0,
     @ColumnInfo val note: String = "",
     @ColumnInfo(defaultValue = "0") val manualActivation: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val weekendDataFree: Boolean = false,
     @ColumnInfo(defaultValue = "0") val pauseExpiryOnWeekends: Boolean = false,
 ) {
     init {
@@ -115,7 +114,6 @@ data class DataPlan(
         if (manualActivation && startDate == 0L) return context.getString(R.string.plan_waiting_activation)
         val remaining = getRemainingDuration()
         if (manualActivation && remaining <= Duration.ZERO) return context.getString(R.string.plan_expired)
-        if (isFreeWeekend()) return context.getString(R.string.plan_free_weekend)
         val daysResource = if (manualActivation) R.plurals.plan_expires_days else R.plurals.resets_in_days
         val hoursResource = if (manualActivation) R.plurals.plan_expires_hours else R.plurals.resets_in_hours
         val minutes = remaining.toMinutes().coerceAtLeast(0L)
@@ -137,9 +135,6 @@ data class DataPlan(
 
     fun isMainActive(at: Long = System.currentTimeMillis()): Boolean =
         !manualActivation || (startDate != 0L && at >= startDate && at < manualExpiry())
-
-    fun isFreeWeekend(at: Long = System.currentTimeMillis()): Boolean =
-        weekendDataFree && fromTimestamp(at).toLocalDate().isWeekend()
 
     private fun manualExpiry(): Long =
         if (pauseExpiryOnWeekends && interval == TimeInterval.DAY) {
@@ -239,7 +234,11 @@ data class DataPlan(
             }
         }
 
-        val timelineEnd = if (manualActivation) bestEnd else maxOf(bestEnd, currentStart)
+        val timelineEnd = if (manualActivation || extras.any { it.weekendBonus }) {
+            bestEnd
+        } else {
+            maxOf(bestEnd, currentStart)
+        }
 
         if (timelineEnd > plan.lastUpdateStamp) {
             plan = plan.processUsageRange(networkUsageManager, plan.lastUpdateStamp, timelineEnd)
@@ -247,7 +246,8 @@ data class DataPlan(
         }
 
         // A partial Android stats bucket can still contain usage before an extra expired.
-        return plan.markExpiredExtras(if (manualActivation || weekendDataFree) bestEnd else now)
+        val settledExpiryCutoff = if (manualActivation || extras.any { it.weekendBonus }) bestEnd else now
+        return plan.markExpiredExtras(settledExpiryCutoff)
     }
 
     private suspend fun processUsageRange(
@@ -272,7 +272,6 @@ data class DataPlan(
                 nextReset = calculateNextReset(nextReset)
             }
         }
-        if (weekendDataFree) stamps.addAll(weekendBoundaries(start, end))
 
         var plan = this
         for ((from, to) in stamps.sorted().zipWithNext()) {
@@ -294,7 +293,7 @@ data class DataPlan(
     private suspend fun buildSnapshot(networkUsageManager: NetworkUsageManager): DataPlanSnapshot {
         val now = LocalDateTime.now().toTimestamp()
         val tomorrow = LocalDate.now().plusDays(1).atStartOfDay().toTimestamp()
-        if (manualActivation || weekendDataFree) {
+        if (manualActivation || extras.any { it.weekendBonus }) {
             val preview = if (now > lastUpdateStamp && lastUpdateStamp != 0L) {
                 processUsageRange(networkUsageManager, lastUpdateStamp, now)
             } else {
@@ -355,7 +354,7 @@ data class DataPlan(
                 }
             }
             plan = plan.copy(
-                extras = plan.extras.filter { it.expiryStamp > plan.mainExpiryStamp },
+                extras = plan.extras.filter { it.weekendBonus || it.expiryStamp > plan.mainExpiryStamp },
                 mainDataUsed = 0,
                 mainStartStamp = plan.mainExpiryStamp,
                 mainExpiryStamp = nextExpiry
@@ -377,8 +376,9 @@ data class DataPlan(
         val activeIndices = updatedExtras.indices.filter { idx ->
             val extra = updatedExtras[idx]
             extra.startStamp <= start && extra.expiryStamp >= end &&
-                (!extra.expired || (!manualActivation && !weekendDataFree))
-        }.sortedBy { updatedExtras[it].expiryStamp }
+                (!extra.expired || !manualActivation)
+        }.sortedWith(compareByDescending<Int> { updatedExtras[it].weekendBonus }
+            .thenBy { updatedExtras[it].expiryStamp })
 
         for (idx in activeIndices) {
             val extra = updatedExtras[idx]
@@ -395,7 +395,7 @@ data class DataPlan(
     private suspend fun getChargeableUsage(
         networkUsageManager: NetworkUsageManager, start: Long, end: Long,
     ): Long {
-        if (end <= start || isFreeWeekend(start)) return 0L
+        if (end <= start) return 0L
         if (!isMainActive(start) && extras.none { !it.expired && it.startStamp <= start && it.expiryStamp >= end }) {
             return 0L
         }

@@ -9,7 +9,6 @@ import com.leekleak.trafficlight.database.DataPlanSnapshot
 import com.leekleak.trafficlight.database.DataType
 import com.leekleak.trafficlight.database.TimeInterval
 import com.leekleak.trafficlight.database.UsageQuery
-import com.leekleak.trafficlight.database.weekendBoundaries
 import com.leekleak.trafficlight.model.AppManager.Companion.allApp
 import com.leekleak.trafficlight.model.NetworkUsageManager
 import kotlinx.coroutines.async
@@ -32,7 +31,7 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
 
     fun getDataSafety(dataPlan: DataPlan, snapshot: DataPlanSnapshot): MiniCardState {
         val totalMax = dataPlan.mainDataSize.byteValue
-        if (!dataPlan.isMainActive() || dataPlan.isFreeWeekend() || totalMax <= 0L) return MiniCardState.NEUTRAL
+        if (!dataPlan.isMainActive() || totalMax <= 0L) return MiniCardState.NEUTRAL
 
         val usageRatio = snapshot.mainDataUsed.toDouble() / totalMax.toDouble()
         val startDate = dataPlan.getStartDate()
@@ -62,7 +61,7 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
 
     fun getRemainingDailyBudget(dataPlan: DataPlan, snapshot: DataPlanSnapshot): Long {
         val remaining = max(dataPlan.mainDataSize.byteValue - snapshot.mainDataUsed, 0L)
-        if (!dataPlan.isMainActive() || dataPlan.isFreeWeekend()) return 0L
+        if (!dataPlan.isMainActive()) return 0L
         val dailyBudget = remaining / (dataPlan.getRemainingDuration().toDays().coerceAtLeast(0) + 1)
         return dailyBudget
     }
@@ -151,29 +150,13 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
             tomorrow
         }
         if (start >= end) return emptyList()
-        val boundaries = if (dataPlan.weekendDataFree) weekendBoundaries(start, end).toList() else emptyList()
-        val usages = (listOf(start) + boundaries + end).zipWithNext().flatMap { (from, to) ->
-            if (dataPlan.isFreeWeekend(from)) {
-                emptyList()
-            } else {
-                networkUsageManager.getAllAppUsage(
-                    startStamp = from,
-                    endStamp = to,
-                    query1 = UsageQuery(DataType.Mobile),
-                    query2 = UsageQuery(DataType.None),
-                    subscriberId = dataPlan.decryptedID,
-                )
-            }
-        }
-        return usages
-            .filter { it.app != allApp && it.app.uid !in dataPlan.excludedApps }
-            .groupBy { it.app.uid }
-            .values
-            .map { rows ->
-                val first = rows.first()
-                first.copy(usage = first.usage.copy(usage1 = rows.sumOf { it.usage.usage1 }))
-            }
-            .sortedByDescending { it.usage.totalUsage }
+        return networkUsageManager.getAllAppUsage(
+            startStamp = start,
+            endStamp = end,
+            query1 = UsageQuery(DataType.Mobile),
+            query2 = UsageQuery(DataType.None),
+            subscriberId = dataPlan.decryptedID,
+        ).filter { it.app != allApp && it.app.uid !in dataPlan.excludedApps }
             .take(3)
     }
 }

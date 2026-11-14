@@ -650,13 +650,6 @@ private fun LazyListScope.typeConfig(
                     }
                 )
             }
-            SwitchPreference(
-                title = stringResource(R.string.plan_weekend_data_free),
-                summary = stringResource(R.string.plan_weekend_data_free_description),
-                icon = R.drawable.calendar_month,
-                value = plan.weekendDataFree,
-                onValueChanged = { onPlanChange(plan.copy(weekendDataFree = it)) }
-            )
             if (interval == TimeInterval.DAY && plan.manualActivation) {
                 SwitchPreference(
                     title = stringResource(R.string.plan_pause_weekend_expiry),
@@ -1341,6 +1334,7 @@ private fun AddExtraDialog(
 ) {
     val haptic = LocalHapticFeedback.current
     val metric = LocalSizeMetric.current
+    var weekendBonus by remember { mutableStateOf(false) }
     val amountState = rememberTextFieldState("1")
     val usageState = rememberTextFieldState("0")
     val numberFormat = remember { NumberFormat.getInstance() }
@@ -1368,7 +1362,7 @@ private fun AddExtraDialog(
         null
     }
     val expiryError = if (expiryDate <= startDate) R.string.invalid_extra_expiry else null
-    val isValid = amountError == null && usageError == null && expiryError == null
+    val isValid = amountError == null && (weekendBonus || usageError == null) && expiryError == null
 
     val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = startDate)
     val startTimePickerState = rememberTimePickerState(
@@ -1390,15 +1384,16 @@ private fun AddExtraDialog(
             Button(
                 enabled = isValid,
                 onClick = {
-                    if (amountBytes != null && usageBytes != null) {
+                    if (amountBytes != null && (weekendBonus || usageBytes != null)) {
                         onConfirm(
                             DataPlanExtra(
                                 dataAmount = DataSize(amountBytes),
                                 unit = amountUnit,
-                                dataUsed = usageBytes,
+                                dataUsed = if (weekendBonus) 0L else checkNotNull(usageBytes),
                                 startStamp = startDate,
                                 expiryStamp = expiryDate,
-                                expired = false
+                                expired = false,
+                                weekendBonus = weekendBonus,
                             )
                         )
                         onDismiss()
@@ -1413,6 +1408,13 @@ private fun AddExtraDialog(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            SwitchPreference(
+                title = stringResource(R.string.plan_weekend_bonus),
+                summary = stringResource(R.string.plan_weekend_bonus_description),
+                icon = R.drawable.calendar_month,
+                value = weekendBonus,
+                onValueChanged = { weekendBonus = it },
+            )
             Text(stringResource(R.string.amount), style = typography.titleMedium, color = colorScheme.tertiary)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1449,40 +1451,42 @@ private fun AddExtraDialog(
                 )
             }
 
-            Text(stringResource(R.string.usage), style = typography.titleMedium, color = colorScheme.tertiary)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BasicTextField(
-                    state = usageState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .card()
-                        .background(colorScheme.background)
-                        .padding(8.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
-                    cursorBrush = SolidColor(colorScheme.onSurface),
-                    lineLimits = TextFieldLineLimits.SingleLine
-                )
-                Button(
-                    onClick = {
-                        usageUnit = if (usageUnit == DataSizeUnit.GB) DataSizeUnit.MB else DataSizeUnit.GB
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 12.dp)
+            if (!weekendBonus) {
+                Text(stringResource(R.string.usage), style = typography.titleMedium, color = colorScheme.tertiary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(usageUnit.name)
+                    BasicTextField(
+                        state = usageState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .card()
+                            .background(colorScheme.background)
+                            .padding(8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
+                        cursorBrush = SolidColor(colorScheme.onSurface),
+                        lineLimits = TextFieldLineLimits.SingleLine
+                    )
+                    Button(
+                        onClick = {
+                            usageUnit = if (usageUnit == DataSizeUnit.GB) DataSizeUnit.MB else DataSizeUnit.GB
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        Text(usageUnit.name)
+                    }
                 }
-            }
-            usageError?.let { error ->
-                Text(
-                    text = stringResource(error),
-                    style = typography.bodyMedium,
-                    color = colorScheme.error
-                )
+                usageError?.let { error ->
+                    Text(
+                        text = stringResource(error),
+                        style = typography.bodyMedium,
+                        color = colorScheme.error
+                    )
+                }
             }
 
             Text(stringResource(R.string.start), style = typography.titleMedium, color = colorScheme.tertiary)
