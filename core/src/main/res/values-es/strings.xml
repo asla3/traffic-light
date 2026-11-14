@@ -181,4 +181,10 @@
     <string name="plan_tasker_copy">Copiar</string>
     <string name="plan_end_now">Finalizar paquetico ahora</string>
     <string name="plan_end_confirmation">El paquetico principal deja de registrar consumo ahora. El bono de fin de semana sigue disponible si está activo.</string>
+    <string name="plan_weekend_bonus_preset">Configuración del bono de fin de semana</string>
+    <string name="plan_weekend_bonus_preset_summary">%1$d MB durante %2$d horas</string>
+    <string name="plan_weekend_bonus_preset_description">Se aplica a las próximas activaciones. Escribe 1500 MB para 1,5 GB.</string>
+    <string name="plan_weekend_bonus_allowance_mb">Datos (MB)</string>
+    <string name="plan_weekend_bonus_duration_hours">Duración (horas)</string>
+    <string name="plan_extra_expires_at">Vence el %1$s a las %2$s</string>
 </resources>

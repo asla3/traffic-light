@@ -311,6 +311,7 @@ fun DataPlanConfig(
                 ExtrasConfig(newPlan) { plan -> viewModel.updatePlan { it.copy(extras = plan.extras) } }
             }
             if (newPlan.configured) {
+                item { WeekendBonusPresetPreference(newPlan.hashedSubscriberID) }
                 item { TaskerPlanPreference(newPlan.hashedSubscriberID) }
             }
             categoryTitleSmall { stringResource(R.string.zero_rated_apps) }
@@ -1348,7 +1349,7 @@ private fun AddExtraDialog(
     var startDate by remember { mutableLongStateOf(LocalDate.now().toTimestamp()) }
     var expiryDate by remember { mutableLongStateOf(startDate + 30L * 24 * 60 * 60 * 1000) }
 
-    val base = if (metric) 1000.0 else 1024.0
+    val base = if (metric || weekendBonus) 1000.0 else 1024.0
     val amount = parseSizeNumber(amountState.text.toString(), numberFormat)
     val usageText = usageState.text.toString()
     val usage = if (usageText.isBlank()) 0.0 else parseSizeNumber(usageText, numberFormat)

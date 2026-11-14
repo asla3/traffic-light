@@ -37,27 +37,16 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
                 if (action == START_MAIN_PLAN) PlanRequest.Main(start) else PlanRequest.EndMain(start)
             }
             else -> {
-                val bytes = when (val value = intent.extras?.get("bytes")) {
-                    is String -> value.toLongOrNull()
-                    is Int -> value.toLong()
-                    is Long -> value
-                    else -> null
-                } ?: return
-                val validity = intent.getStringExtra("validity") ?: return
-                if ('/' !in validity) return
-                val startText = validity.substringBefore('/')
-                val start = if (startText.isEmpty()) receivedAt else parseTimestamp(startText) ?: return
-                val expiry = parseTimestamp(validity.substringAfter('/')) ?: return
-                if (bytes <= 0 || start <= 0L || expiry <= maxOf(start, receivedAt)) return
-                PlanRequest.Bonus(
-                    DataPlanExtra(
-                        dataAmount = DataSize(bytes),
-                        unit = DataSizeUnit.GB,
-                        startStamp = start,
-                        expiryStamp = expiry,
-                        weekendBonus = true,
-                    ),
-                )
+                val extras = intent.extras
+                if (extras?.containsKey("bytes") != true && extras?.containsKey("validity") != true) {
+                    val timestamp = intent.getStringExtra("started_at") ?: return
+                    val start = parseTimestamp(timestamp) ?: return
+                    val bonus = WeekendBonusPresets(context).load(subscriber).activate(start, receivedAt) ?: return
+                    PlanRequest.Bonus(bonus, useSavedPreset = true)
+                } else {
+                    val bonus = parseExplicitBonus(intent, receivedAt) ?: return
+                    PlanRequest.Bonus(bonus)
+                }
             }
         }
 
@@ -68,7 +57,9 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
                 val accepted = when (request) {
                     is PlanRequest.EndMain -> dataPlanManager.endManualPlan(subscriber, request.start)
                     is PlanRequest.Main -> dataPlanManager.startManualPlanFromIntent(subscriber, request.start)
-                    is PlanRequest.Bonus -> dataPlanManager.addWeekendBonusFromIntent(subscriber, request.extra)
+                    is PlanRequest.Bonus -> dataPlanManager.addWeekendBonusFromIntent(
+                        subscriber, request.extra, request.useSavedPreset,
+                    )
                 }
                 if (accepted && ordered) pending.resultCode = Activity.RESULT_OK
             } catch (e: CancellationException) {
@@ -79,6 +70,28 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
                 pending.finish()
             }
         }
+    }
+
+    private fun parseExplicitBonus(intent: Intent, receivedAt: Long): DataPlanExtra? {
+        val bytes = when (val value = intent.extras?.get("bytes")) {
+            is String -> value.toLongOrNull()
+            is Int -> value.toLong()
+            is Long -> value
+            else -> null
+        } ?: return null
+        val validity = intent.getStringExtra("validity") ?: return null
+        if ('/' !in validity) return null
+        val startText = validity.substringBefore('/')
+        val start = if (startText.isEmpty()) receivedAt else parseTimestamp(startText) ?: return null
+        val expiry = parseTimestamp(validity.substringAfter('/')) ?: return null
+        if (bytes <= 0 || start <= 0L || expiry <= maxOf(start, receivedAt)) return null
+        return DataPlanExtra(
+            dataAmount = DataSize(bytes),
+            unit = DataSizeUnit.MB,
+            startStamp = start,
+            expiryStamp = expiry,
+            weekendBonus = true,
+        )
     }
 
     private fun parseTimestamp(value: String): Long? {
@@ -95,7 +108,7 @@ class TaskerPlanReceiver : BroadcastReceiver(), KoinComponent {
     private sealed interface PlanRequest {
         data class Main(val start: Long) : PlanRequest
         data class EndMain(val start: Long) : PlanRequest
-        data class Bonus(val extra: DataPlanExtra) : PlanRequest
+        data class Bonus(val extra: DataPlanExtra, val useSavedPreset: Boolean = false) : PlanRequest
     }
 
     companion object {

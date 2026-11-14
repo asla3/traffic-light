@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +28,8 @@ import com.leekleak.core.ui.theme.googleSans
 import com.leekleak.core.util.DataSize
 import com.leekleak.core.util.fromTimestamp
 import java.text.DecimalFormat
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.max
 import kotlin.math.min
 
@@ -53,33 +53,40 @@ fun ExtraGraph(
 
     val safeMax = remember(maximum) { max(maximum, 1).toFloat() }
 
-    val metric = LocalSizeMetric.current
+    val metric = LocalSizeMetric.current || extra.weekendBonus
     val formatter = remember { DecimalFormat("0.#") }
-    val string = remember(used, metric) { formatter.format(DataSize(used).getAsUnit(extra.unit, metric)) }
-    val data = remember(extra, metric) { formatter.format(extra.dataAmount.getAsUnit(extra.unit, metric)) }
+    val usage = formatter.format(DataSize(used).getAsUnit(extra.unit, metric))
+    val allowance = formatter.format(extra.dataAmount.getAsUnit(extra.unit, metric))
     val label = if (extra.weekendBonus) stringResource(R.string.plan_weekend_bonus) else null
-    val stringAnnotated by remember(string, data, metric, label, expirationDate) { derivedStateOf {
+    val expiry = stringResource(
+        R.string.plan_extra_expires_at,
+        expirationDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+        expirationDate.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)),
+    )
+    val stringAnnotated = remember(usage, allowance, extra.unit, showOnlyMax, label, expiry) {
         buildAnnotatedString {
             if (label != null) {
                 withStyle(style = SpanStyle(fontFamily = font2, fontSize = 14.sp)) { appendLine(label) }
             }
-            if (!showOnlyMax) {
+            if (extra.weekendBonus) {
+                withStyle(style = SpanStyle(fontFamily = font1, fontSize = 24.sp)) {
+                    appendLine(if (showOnlyMax) "$allowance ${extra.unit}" else "$usage / $allowance ${extra.unit}")
+                }
+            } else if (!showOnlyMax) {
                 withStyle(style = SpanStyle(fontFamily = font1, fontSize = 46.sp)) {
-                    append("$string")
+                    append(usage)
                 }
                 withStyle(style = SpanStyle(fontFamily = font1, fontSize = 36.sp)) {
-                    appendLine("/${data}${extra.unit}")
+                    appendLine("/$allowance${extra.unit}")
                 }
             } else {
                 withStyle(style = SpanStyle(fontFamily = font1, fontSize = 46.sp)) {
-                    appendLine("${data}${extra.unit}")
+                    appendLine("$allowance${extra.unit}")
                 }
             }
-            withStyle(style = SpanStyle(fontFamily = font2, fontSize = 14.sp)) {
-                append("Expires on:\n${expirationDate.toLocalDate()}")
-            }
+            withStyle(style = SpanStyle(fontFamily = font2, fontSize = 14.sp)) { append(expiry) }
         }
-    } }
+    }
 
     Canvas(modifier = modifier
         .height(128.dp)

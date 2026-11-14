@@ -254,4 +254,10 @@
     <string name="plan_tasker_copy">Copy</string>
     <string name="plan_end_now">End package now</string>
     <string name="plan_end_confirmation">The main package stops tracking now. Any active weekend bonus stays available.</string>
+    <string name="plan_weekend_bonus_preset">Weekend bonus preset</string>
+    <string name="plan_weekend_bonus_preset_summary">%1$d MB for %2$d hours</string>
+    <string name="plan_weekend_bonus_preset_description">Applies to future bonus activations. Enter 1500 MB for 1.5 GB.</string>
+    <string name="plan_weekend_bonus_allowance_mb">Allowance (MB)</string>
+    <string name="plan_weekend_bonus_duration_hours">Duration (hours)</string>
+    <string name="plan_extra_expires_at">Expires %1$s at %2$s</string>
 </resources>

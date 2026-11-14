@@ -50,12 +50,15 @@ A package in **Start manually** mode expires at the end of its duration and wait
 
 ### Add a confirmed weekend bonus
 
+In **Configure plan → Weekend bonus preset**, save the allowance in MB and the duration in hours. The default is **1500 MB for 48 hours**. A Saturday 10:45 a.m. start expires Monday at 10:45 a.m. in Santo Domingo. Editing the preset applies to the next activation.
+
 Action `com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS`
 
 - Extra `token:<copied token>`
-- Extra `bytes:<allowance in bytes>`, for example `bytes:1500000000`
-- Extra `validity:ms_<start Unix milliseconds>/ms_<expiry Unix milliseconds>`. Use `validity:/ms_<expiry Unix milliseconds>` to start when the app receives the intent.
+- Extra `started_at:ms_<start Unix milliseconds>`
 
-The bonus can be used without an active main package. Repeating a bonus with the same allowance and expiry during the same validity window leaves its balance intact. Conflicting overlapping bonuses and backdated bonuses that would reassign settled usage are rejected. Use the allowance and validity Altice confirms for your SIM.
+Use the start time confirmed by Altice and preserve it for retries. The app uses the saved preset to calculate the allowance and expiry. The bonus can be used without an active main package.
+
+For a one-off override, send both `bytes:<allowance in bytes>` and `validity:ms_<start>/ms_<expiry>` in place of `started_at`. Conflicting overlapping bonuses and backdated bonuses that would reassign settled usage are rejected.
 
 The intents update local tracking only. They return `RESULT_OK` for accepted ordered broadcasts, including repeats, and `RESULT_CANCELED` for rejected requests.

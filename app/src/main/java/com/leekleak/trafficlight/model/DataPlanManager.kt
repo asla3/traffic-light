@@ -99,7 +99,11 @@ class DataPlanManager(
         true
     }
 
-    suspend fun addWeekendBonusFromIntent(subscriber: String, bonus: DataPlanExtra): Boolean = dataMutex.withLock {
+    suspend fun addWeekendBonusFromIntent(
+        subscriber: String,
+        bonus: DataPlanExtra,
+        useSavedPreset: Boolean = false,
+    ): Boolean = dataMutex.withLock {
         val plan = dao.getByHash(subscriber) ?: return@withLock false
         if (!plan.configured || plan.simIndex < 0) return@withLock false
 
@@ -107,7 +111,8 @@ class DataPlanManager(
             it.weekendBonus && it.startStamp < bonus.expiryStamp && bonus.startStamp < it.expiryStamp
         }
         if (overlapping.any {
-            it.expiryStamp == bonus.expiryStamp && it.dataAmount == bonus.dataAmount
+            (useSavedPreset && it.startStamp == bonus.startStamp) ||
+                (it.expiryStamp == bonus.expiryStamp && it.dataAmount == bonus.dataAmount)
         }) return@withLock true
         if (overlapping.isNotEmpty()) return@withLock false
         if (bonus.startStamp < plan.lastUpdateStamp) {
