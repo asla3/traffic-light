@@ -1,0 +1,57 @@
+# Manual data plans fork
+
+The fork changes live on `manual-data-plans`. Keep `main` as your mirror of the original Traffic Light project. The bundle includes both branches and their shared history.
+
+## Bring in upstream changes
+
+After cloning the bundle or your GitHub fork, add the original repository once if `git remote -v` does not already list it as `upstream`.
+
+```sh
+git remote add upstream https://github.com/leekleak/traffic-light.git
+```
+
+To update the custom branch:
+
+```sh
+git switch manual-data-plans
+git fetch upstream
+git merge upstream/main
+```
+
+If you host the fork on GitHub, push the result with `git push -u origin manual-data-plans`. On GitHub, **Sync fork** on the fork's default branch updates that branch. Merge the resulting upstream changes into `manual-data-plans` to update the custom build. Future upstream changes to plan tracking, the Room schema, or the plan editor may require a merge resolution. Run the Android tests and build after a merge.
+
+Build and install the same variant with the same signing key for each update so Android can keep your app data and Tasker token. Upstream store releases and locally signed builds can have different signatures. A debug variant has a `.debug` package suffix and can be installed alongside the upstream release.
+
+## Tasker intent contract
+
+In Traffic Light, save a plan for your SIM, then reopen **Configure plan**, enable **Allow Tasker to update this plan**, and copy its token. The token selects the SIM and authorizes changes. Turning the setting off revokes it. Keep the token local to your Tasker setup.
+
+Use Tasker's **Send Intent** action with **Target** set to **Broadcast Receiver**. Set **Class** to `com.leekleak.trafficlight.integrations.tasker.TaskerPlanReceiver`. Set **Package** to the installed variant's application ID.
+
+| Build | Package |
+| --- | --- |
+| Full or Play release | `com.leekleak.trafficlight` |
+| Full or Play debug | `com.leekleak.trafficlight.debug` |
+| Lite release | `com.leekleak.trafficlight.lite` |
+| Lite debug | `com.leekleak.trafficlight.lite.debug` |
+
+### Start the main package
+
+Action `com.leekleak.trafficlight.action.START_MAIN_PLAN`
+
+- Extra `token:<copied token>`
+- Extra `started_at:ms_<Unix milliseconds>`. When using variables, preserve the original activation timestamp for retries.
+
+Enable **Start manually** for the main plan first. The intent uses the plan's configured allowance and duration. Sending the same timestamp again leaves that activation intact. An older activation is rejected if it would replace a newer one or replay already-accounted extras.
+
+### Add a confirmed weekend bonus
+
+Action `com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS`
+
+- Extra `token:<copied token>`
+- Extra `bytes:<allowance in bytes>`, for example `bytes:1500000000`
+- Extra `validity:ms_<start Unix milliseconds>/ms_<expiry Unix milliseconds>`. Use `validity:/ms_<expiry Unix milliseconds>` to start when the app receives the intent.
+
+The bonus can be used without an active main package. Repeating a bonus with the same allowance and expiry during the same validity window leaves its balance intact. Conflicting overlapping bonuses and backdated bonuses that would reassign settled usage are rejected. Use the allowance and validity Altice confirms for your SIM.
+
+The two intents update local tracking only. They return `RESULT_OK` for accepted ordered broadcasts, including repeats, and `RESULT_CANCELED` for rejected requests.

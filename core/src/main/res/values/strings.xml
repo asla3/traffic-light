@@ -248,4 +248,8 @@
     </plurals>
     <string name="plan_weekend_bonus">Weekend bonus</string>
     <string name="plan_weekend_bonus_description">Track a confirmed bonus with its own data limit and validity.</string>
+    <string name="plan_tasker_access">Allow Tasker to update this plan</string>
+    <string name="plan_tasker_access_description">Use the token in a Tasker intent to start a package or add a bonus for this line.</string>
+    <string name="plan_tasker_token">Tasker token</string>
+    <string name="plan_tasker_copy">Copy</string>
 </resources>

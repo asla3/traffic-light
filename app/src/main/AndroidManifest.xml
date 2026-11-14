@@ -57,6 +57,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".integrations.tasker.TaskerPlanReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.leekleak.trafficlight.action.START_MAIN_PLAN" />
+                <action android:name="com.leekleak.trafficlight.action.ADD_WEEKEND_BONUS" />
+            </intent-filter>
+        </receiver>
+
         <!-- Widgets -->
         <receiver android:name=".widget.WidgetReceiver"
             android:exported="true">

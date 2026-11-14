@@ -175,4 +175,8 @@
     </plurals>
     <string name="plan_weekend_bonus">Bono de fin de semana</string>
     <string name="plan_weekend_bonus_description">Registra un bono confirmado con sus propios datos y vigencia.</string>
+    <string name="plan_tasker_access">Permitir que Tasker actualice este plan</string>
+    <string name="plan_tasker_access_description">Usa el token en un intent de Tasker para iniciar un paquetico o agregar un bono a esta línea.</string>
+    <string name="plan_tasker_token">Token de Tasker</string>
+    <string name="plan_tasker_copy">Copiar</string>
 </resources>

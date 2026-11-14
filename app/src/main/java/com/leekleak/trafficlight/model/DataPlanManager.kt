@@ -4,6 +4,7 @@ import com.leekleak.core.util.toTimestamp
 import com.leekleak.trafficlight.database.CryptoManager
 import com.leekleak.trafficlight.database.DataPlan
 import com.leekleak.trafficlight.database.DataPlanDao
+import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -74,13 +75,7 @@ class DataPlanManager(
         val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock
         if (!plan.configured || !plan.manualActivation) return@withLock
         val now = System.currentTimeMillis()
-        val started = plan.copy(
-            startDate = now,
-            lastUpdateStamp = if (plan.extras.isEmpty()) now else plan.lastUpdateStamp,
-            mainDataUsed = 0,
-            lastSafetyState = -1,
-            budgetOvershotNotified = false,
-        )
+        val started = plan.startPackage(now)
         val (updated, snapshot) = started.updateUsageAndSnapshot(networkUsageManager)
         dao.add(updated)
         snapshotCacheMutex.withLock {
@@ -88,6 +83,58 @@ class DataPlanManager(
             _snapshots.value = snapshotCache.toMap()
         }
     }
+
+    suspend fun startManualPlanFromIntent(subscriber: String, startedAt: Long): Boolean = dataMutex.withLock {
+        val plan = dao.getByHash(subscriber) ?: return@withLock false
+        if (!plan.configured || !plan.manualActivation || plan.simIndex < 0) return@withLock false
+        if (plan.startDate == startedAt) return@withLock true
+        if (startedAt < plan.startDate) return@withLock false
+        if (startedAt < plan.lastUpdateStamp && plan.extras.any {
+            it.startStamp < plan.lastUpdateStamp && it.expiryStamp > startedAt
+        }) return@withLock false
+
+        invalidateSnapshot(subscriber)
+        val started = plan.startPackage(startedAt)
+        dao.add(started.copy(lastUpdateStamp = minOf(started.lastUpdateStamp, startedAt)))
+        true
+    }
+
+    suspend fun addWeekendBonusFromIntent(subscriber: String, bonus: DataPlanExtra): Boolean = dataMutex.withLock {
+        val plan = dao.getByHash(subscriber) ?: return@withLock false
+        if (!plan.configured || plan.simIndex < 0) return@withLock false
+
+        val overlapping = plan.extras.filter {
+            it.weekendBonus && it.startStamp < bonus.expiryStamp && bonus.startStamp < it.expiryStamp
+        }
+        if (overlapping.any {
+            it.expiryStamp == bonus.expiryStamp && it.dataAmount == bonus.dataAmount
+        }) return@withLock true
+        if (overlapping.isNotEmpty()) return@withLock false
+        if (bonus.startStamp < plan.lastUpdateStamp) {
+            val mainOverlaps = !plan.manualActivation ||
+                (plan.startDate != 0L && plan.startDate < bonus.expiryStamp &&
+                    plan.getStartDate(next = true).toTimestamp() > bonus.startStamp)
+            val extrasOverlap = plan.extras.any {
+                it.startStamp < plan.lastUpdateStamp && it.expiryStamp > bonus.startStamp
+            }
+            if (mainOverlaps || extrasOverlap) return@withLock false
+        }
+
+        invalidateSnapshot(subscriber)
+        dao.add(plan.copy(
+            extras = plan.extras + bonus,
+            lastUpdateStamp = minOf(plan.lastUpdateStamp, bonus.startStamp),
+        ))
+        true
+    }
+
+    private fun DataPlan.startPackage(startedAt: Long): DataPlan = copy(
+        startDate = startedAt,
+        lastUpdateStamp = if (extras.isEmpty()) startedAt else lastUpdateStamp,
+        mainDataUsed = 0,
+        lastSafetyState = -1,
+        budgetOvershotNotified = false,
+    )
 
     // Refreshes and plan activation can overlap with a notification check.
     suspend fun saveWarningState(expected: DataPlan, updated: DataPlan) = dataMutex.withLock {

@@ -310,6 +310,9 @@ fun DataPlanConfig(
                 }
                 ExtrasConfig(newPlan) { plan -> viewModel.updatePlan { it.copy(extras = plan.extras) } }
             }
+            if (newPlan.configured) {
+                item { TaskerPlanPreference(newPlan.hashedSubscriberID) }
+            }
             categoryTitleSmall { stringResource(R.string.zero_rated_apps) }
             item {
                 val suspiciousApps by viewModel.suspiciousApps.collectAsStateWithLifecycle()
