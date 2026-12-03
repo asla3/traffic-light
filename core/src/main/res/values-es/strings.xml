@@ -162,9 +162,12 @@
     <string name="plan_expired">Plan vencido</string>
     <string name="plan_save_error">No se pudo guardar el plan. Inténtalo de nuevo.</string>
     <string name="plan_activation_error">No se pudo actualizar el paquetico. Inténtalo de nuevo.</string>
-    <string name="plan_start_now">Iniciar paquetico ahora</string>
+    <string name="plan_start_package">Iniciar paquetico</string>
+    <string name="plan_start_current_time">Se usa la fecha y la hora actuales si no las cambias.</string>
+    <string name="plan_use_current_time">Usar la hora actual</string>
+    <string name="plan_invalid_package_start">Elige una fecha y hora que no estén en el futuro, que dejen el paquetico activo y que no afecten el consumo ya registrado en un adicional.</string>
     <string name="plan_start_new">Iniciar otro paquetico</string>
-    <string name="plan_start_new_confirmation">Esto reemplaza el paquetico actual y empieza un saldo nuevo ahora.</string>
+    <string name="plan_start_new_confirmation">Esto reemplaza el paquetico actual y cuenta el consumo desde la fecha y hora que elijas.</string>
     <plurals name="plan_expires_days">
         <item quantity="one">Vence en %d día</item>
         <item quantity="other">Vence en %d días</item>
@@ -191,6 +194,6 @@
     <string name="plan_bonus_start">Iniciar bono</string>
     <string name="plan_bonus_remaining">Quedan %1$s de %2$s</string>
     <string name="plan_bonus_starts_at">Empieza el %1$s</string>
-    <string name="plan_bonus_inactive">Inactivo</string>
-    <string name="plan_bonus_start_description">Empieza a registrar el consumo cuando tu operador confirme el bono. Estos cambios se aplican a esta activación.</string>
+    <string name="plan_bonus_start_description">Usa la fecha y hora de inicio que te dé tu operador. La cantidad y la duración solo se aplican a este bono.</string>
+    <string name="plan_bonus_start_expired">Con esa fecha y hora de inicio, el bono ya habría vencido.</string>
 </resources>

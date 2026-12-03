@@ -22,8 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,19 +39,30 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.leekleak.core.R
+import com.leekleak.core.ui.components.SlideAnimatedVisibility
+import com.leekleak.core.ui.theme.AppTheme
+import com.leekleak.core.ui.theme.card
 import com.leekleak.core.ui.theme.googleSans
-import com.leekleak.core.ui.theme.googleSansEmphasized
 import com.leekleak.core.util.DataSize
-import com.leekleak.core.util.formatted
+import com.leekleak.core.util.formattedParts
 import com.leekleak.core.util.toSp
 import com.leekleak.trafficlight.database.AppUsage
-import com.leekleak.trafficlight.model.DataUID
+import com.leekleak.trafficlight.database.DayUsage
+import com.leekleak.trafficlight.model.AppManager.Companion.otherUsersApp
+import com.leekleak.trafficlight.model.AppManager.Companion.removedApp
+import com.leekleak.trafficlight.model.AppManager.Companion.tetheringApp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -65,12 +80,12 @@ private class FallingIconState {
     val fall = Animatable(0f)
     val alpha = Animatable(1f)
 
-    suspend fun tap(haptic: HapticFeedback) {
-        if (busy || remaining <= 0) return
+    suspend fun tap(haptic: HapticFeedback) = coroutineScope {
+        if (busy || remaining <= 0) return@coroutineScope
         remaining -= 1
         haptic.performHapticFeedback(
             if (remaining == 0) HapticFeedbackType.LongPress
-            else HapticFeedbackType.ContextClick
+            else HapticFeedbackType.Confirm
         )
         rotation.animateTo(
             targetValue =
@@ -80,12 +95,12 @@ private class FallingIconState {
                 },
             animationSpec = tween(150)
         )
-        if (remaining > 0) return
+        if (remaining > 0) return@coroutineScope
 
         busy = true
-        fall.animateTo(1f, tween(250, easing = EaseIn))
+        launch { fall.animateTo(1f, tween(250, easing = EaseIn)) }
+        launch { alpha.animateTo(0f, tween(250, easing = EaseIn)) }
         delay(3000L.milliseconds)
-        alpha.snapTo(0f)
         fall.snapTo(0f)
         rotation.snapTo(0f)
         alpha.animateTo(1f)
@@ -99,23 +114,32 @@ fun AppGraph(
     data: List<AppUsage>,
     alternateColor: Boolean = false,
 ) {
+    var showPlaceholder by remember { mutableStateOf(false) }
+    LaunchedEffect(data.isEmpty()) {
+        if (data.isEmpty()) {
+            delay(500.milliseconds)
+            showPlaceholder = true
+        } else {
+            showPlaceholder = false
+        }
+    }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(8.dp)
+        Modifier.fillMaxWidth().padding(vertical = 8.dp)
     ) {
         if (data.isEmpty()) {
-            val font = remember { googleSansEmphasized() }
             val height = BarHeight * MaxApps + BarSpacing * (MaxApps - 1)
             Box(Modifier.fillMaxWidth().height(height)) {
-                Text(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                        .align(Alignment.Center),
-                    text = stringResource(R.string.no_usage_detected),
-                    textAlign = TextAlign.Center,
-                    color = colorScheme.onSurfaceVariant,
-                    fontFamily = font
-                )
+                SlideAnimatedVisibility (
+                    modifier = Modifier.align(Alignment.Center),
+                    visible = showPlaceholder
+                ) {
+                    Text(
+                        text = stringResource(R.string.no_usage_detected),
+                        textAlign = TextAlign.Center,
+                        color = colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
             }
             return@BoxWithConstraints
         }
@@ -133,27 +157,23 @@ fun AppGraph(
         ) {
             data.forEachIndexed { index, usage ->
                 val barWidth = maxBarWidth * (usage.usage.totalUsage.toFloat() / maxUsage)
-                val text = DataSize(usage.usage.totalUsage).formatted().replace(" ", "")
-                val font = remember(index) { googleSans(weight = 600f - 100f * index, width = 60f) }
-                val labelInsideBar = remember(text, barWidth, font) {
-                    val style = TextStyle(fontFamily = font, fontSize = with(density) { 42.dp.toSp() })
-                    textMeasurer.measure(text, style).size.width <= with(density) { (barWidth - 8.dp).toPx() }
+                val textParts = DataSize(usage.usage.totalUsage).formattedParts()
+                val font = remember(index) { googleSans(weight = 600f - 100f * index, width = 60f, roundness = 40f) }
+                val annotatedString = buildAnnotatedString {
+                    withStyle(style = SpanStyle(fontFamily = font, fontSize = 42.dp.toSp)) {
+                        append(textParts.first + textParts.second)
+                    }
+                    withStyle(style = SpanStyle(fontFamily = font, fontSize = 36.dp.toSp)) {
+                        append(textParts.third)
+                    }
+                }
+
+                val labelInsideBar = remember(annotatedString, barWidth, font) {
+                    val style = TextStyle(fontFamily = font)
+                    textMeasurer.measure(annotatedString, style).size.width <= with(density) { (barWidth - 8.dp).toPx() }
                 }
 
                 Row (horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(if (alternateColor) colorScheme.tertiary else colorScheme.primary)
-                            .width(barWidth)
-                            .height(BarHeight)
-                    ) {
-                        if (labelInsideBar) {
-                            val color = if (alternateColor) colorScheme.onTertiary else colorScheme.onPrimary
-                            Text(font, color, text)
-                        }
-                    }
-
                     val haptic = LocalHapticFeedback.current
                     val scope = rememberCoroutineScope()
                     val state = iconStates.getValue(usage.app.uid)
@@ -173,9 +193,21 @@ fun AppGraph(
                     ) {
                         usage.app.GetIcon(Modifier.fillMaxSize())
                     }
+                    Box(
+                        Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(if (alternateColor) colorScheme.tertiary else colorScheme.primary)
+                            .width(barWidth)
+                            .height(BarHeight),
+                    ) {
+                        if (labelInsideBar) {
+                            val color = if (alternateColor) colorScheme.onTertiary else colorScheme.onPrimary
+                            Text(font, color, annotatedString)
+                        }
+                    }
                     if (!labelInsideBar) {
                         Box(Modifier.height(BarHeight)) {
-                            Text(font, colorScheme.onBackground, text)
+                            Text(font, colorScheme.onBackground, annotatedString)
                         }
                     }
                 }
@@ -185,47 +217,36 @@ fun AppGraph(
 }
 
 @Composable
-private fun FallingAppIcon(
-    app: DataUID,
-    state: FallingIconState,
-    fallDistancePx: Float,
-) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    Box(
-        Modifier
-            .size(40.dp)
-            .pointerInput(state) {
-                detectTapGestures {
-                    scope.launch { state.tap(haptic) }
-                }
-            }
-            .graphicsLayer {
-                rotationZ = state.rotation.value
-                translationY = state.fall.value * fallDistancePx
-                alpha = state.alpha.value
-            }
-    ) {
-        app.GetIcon(Modifier.fillMaxSize())
-    }
-}
-
-@Composable
 private fun BoxScope.Text(
     font: FontFamily,
     onPrimaryColor: Color,
-    text: String
+    text: AnnotatedString
 ) {
     Text(
         modifier = Modifier
-            .padding(start = 6.dp)
-            .height(38.dp)
+            .padding(start = 6.dp, top = 2.dp)
+            .height(42.dp)
             .align(Alignment.CenterStart)
             .wrapContentHeight(unbounded = true),
         fontFamily = font,
         color = onPrimaryColor,
         text = text,
-        fontSize = 42.dp.toSp,
         softWrap = false
     )
+}
+
+private fun sampleAppUsage(): List<AppUsage> = listOf(
+    AppUsage(tetheringApp, DayUsage(usage1 = 1_800_000_000L, usage2 = 320_000_000L)),
+    AppUsage(removedApp, DayUsage(usage1 = 240_000_000L, usage2 = 90_000_000L)),
+    AppUsage(otherUsersApp, DayUsage(usage1 = 96_000_000L, usage2 = 12_000_000L)),
+)
+
+@PreviewLightDark
+@Composable
+private fun AppGraphPreview() {
+    AppTheme {
+        Column(Modifier.background(colorScheme.background)) {
+            AppGraph(data = sampleAppUsage())
+        }
+    }
 }

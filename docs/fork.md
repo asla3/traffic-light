@@ -46,11 +46,11 @@ Enable **Start manually** for the main plan first. The intent uses the plan's co
 
 ### End the main package early
 
-A package in **Start manually** mode expires at the end of its duration and waits for a new activation. To end it early, tap **End package now**, or send action `com.leekleak.trafficlight.action.END_MAIN_PLAN` with the token and the same `started_at` value used to start that package. The timestamp keeps an old stop request from ending a newer package. The weekend bonus keeps its own expiry.
+Tap **Start package** and set the start date and time before confirming. You can track a package that already started if it is still valid and its start does not conflict with usage already counted under an add-on. A package in **Start manually** mode expires at the end of its duration and waits for a new activation. To end it early, tap **End package now**, or send action `com.leekleak.trafficlight.action.END_MAIN_PLAN` with the token and the same `started_at` value used to start that package. The timestamp keeps an old stop request from ending a newer package. The weekend bonus keeps its own expiry.
 
 ### Add a confirmed weekend bonus
 
-On **Data Plans**, the selected SIM has a **Weekend bonus** card. Tap **Start bonus** after your carrier confirms the allowance. The app pre-fills the saved values and starts tracking when you confirm. You can adjust the amount and duration for that activation.
+On **Data Plans**, tap **Start bonus** in the **Weekend bonus** row. Set the carrier’s start date and time, or keep the current time. The app pre-fills the saved allowance and duration, which you can adjust before confirming. The row shows remaining data and expiry for an active bonus, or the start time for a scheduled bonus.
 
 In **Configure plan → Weekend bonus preset**, save the allowance in MB and the duration in hours. The default is **1500 MB for 48 hours**. A Saturday 10:45 a.m. start expires Monday at 10:45 a.m. in Santo Domingo. Editing the preset applies to the next activation.
 

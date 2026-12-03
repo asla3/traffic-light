@@ -2,8 +2,11 @@ package com.leekleak.trafficlight.model
 
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
-import com.leekleak.core.charts.model.BarData
 import com.leekleak.core.charts.model.ScrollableBarData
+import com.leekleak.core.util.fromTimestamp
+import com.leekleak.core.util.getName
+import com.leekleak.core.util.overlapRatio
+import com.leekleak.core.util.toTimestamp
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataDirection
 import com.leekleak.trafficlight.database.DataDirection.Bidirectional
@@ -18,10 +21,6 @@ import com.leekleak.trafficlight.model.AppManager.Companion.otherUsersApp
 import com.leekleak.trafficlight.model.AppManager.Companion.specialUIDs
 import com.leekleak.trafficlight.model.AppManager.Companion.unknownApp
 import com.leekleak.trafficlight.ui.history.DateParams
-import com.leekleak.core.util.fromTimestamp
-import com.leekleak.core.util.getName
-import com.leekleak.core.util.overlapRatio
-import com.leekleak.core.util.toTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -193,7 +192,7 @@ class NetworkUsageManager(
 
         val uids = usage1.map { it.uid }.union(usage2.map { it.uid }).union(specialUIDs).filterNotNull()
 
-        val list = uids.map { uid ->
+        val allRows = uids.map { uid ->
             val uid1 = usage1.find { it.uid == uid } ?: UsageData()
             val uid2 = usage2.find { it.uid == uid } ?: UsageData()
             AppUsage(
@@ -203,21 +202,25 @@ class NetworkUsageManager(
                     usage2 = uid2.forDirection(query2.dataDirection)
                 ),
             )
-        }.toMutableList()
+        }
 
         val totalUsage = DayUsage(
-            usage1 = list.sumOf { it.usage.usage1 },
-            usage2 = list.sumOf { it.usage.usage2 }
+            usage1 = allRows.sumOf { it.usage.usage1 },
+            usage2 = allRows.sumOf { it.usage.usage2 }
         )
 
-        list.sortByDescending { it.usage.totalUsage }
-        list.add(0, AppUsage(
-            app = allApp,
-            usage = totalUsage
-        ))
-        list.sortWith(compareBy { it.app == unknownApp })
-        list.removeAll { it.usage.totalUsage == 0L }
-        return list.distinctBy { it.app.uid }.toList()
+        val apps = allRows
+            .filter { it.usage.totalUsage > 0L }
+            .sortedWith(
+                compareBy<AppUsage> { it.app == unknownApp }
+                    .thenByDescending { it.usage.totalUsage }
+            )
+
+        return if (totalUsage.totalUsage > 0L) {
+            listOf(AppUsage(allApp, totalUsage)).plus(apps)
+        } else {
+            apps
+        }
     }
 
     suspend fun getAllHourUsage(
@@ -278,10 +281,21 @@ class NetworkUsageManager(
     ): Flow<List<ScrollableBarData>> = flow {
         val data: MutableList<ScrollableBarData> = mutableListOf()
         val range = startDate.toEpochDay() until endDate.toEpochDay()
+        val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
 
         for (i in range) {
             val now = LocalDate.ofEpochDay(i)
-            data.add(ScrollableBarData(now))
+            data.add(
+                ScrollableBarData(
+                    label = now.dayOfMonth.toString(),
+                    highlight = now.dayOfWeek == firstDayOfWeek,
+                    monthLabel = if (now.dayOfMonth == 1 || i == range.first) {
+                        now.month.getName(TextStyle.FULL_STANDALONE)
+                    } else {
+                        null
+                    },
+                )
+            )
         }
         coroutineScope {
             data.indices.map { i ->
@@ -299,38 +313,6 @@ class NetworkUsageManager(
             }.awaitAll()
         }
         emit(data.toList())
-    }
-
-    suspend fun getWeekUsage(
-        subscriberId: String?,
-        dataType: DataType = DataType.Mobile,
-        excludedApps: Set<Int> = emptySet(),
-    ): List<BarData> {
-        val field = WeekFields.of(Locale.getDefault())
-        val firstDay = field.firstDayOfWeek
-        val data: MutableList<BarData> = MutableList(7) { i ->
-            val x = firstDay.plus(i.toLong()).getName(TextStyle.SHORT_STANDALONE)
-            BarData(x, 0, 0)
-        }
-        val now = LocalDate.now()
-        val daysPassed = now.get(field.dayOfWeek()) - 1
-
-        coroutineScope {
-            (0..daysPassed).map { i ->
-                async {
-                    val now = now.minusDays(daysPassed.toLong() - i)
-                    val isWifi = dataType == DataType.Wifi
-                    val usage = totalDayUsage(
-                        UsageQuery(dataType),
-                        now,
-                        subscriberId,
-                        excludedApps = excludedApps,
-                    )
-                    data[i] = data[i].copy(y1 = if (isWifi) 0 else usage, y2 = if (isWifi) usage else 0)
-                }
-            }.awaitAll()
-        }
-        return data.toList()
     }
 
     suspend fun queryDetails(queryIndex: Int, subscriberId: String?, startStamp: Long, endStamp: Long): NetworkStats = withContext(Dispatchers.IO) {

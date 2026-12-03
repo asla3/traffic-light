@@ -13,8 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.leekleak.core.R
 import com.leekleak.trafficlight.integrations.tasker.TaskerPlanAccess
-import com.leekleak.trafficlight.ui.settings.Preference
-import com.leekleak.trafficlight.ui.settings.SwitchPreference
+import com.leekleak.core.ui.components.preference.Preference
+import com.leekleak.core.ui.components.preference.SwitchPreference
 
 @Composable
 internal fun TaskerPlanPreference(subscriber: String) {

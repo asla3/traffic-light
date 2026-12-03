@@ -140,6 +140,14 @@ data class DataPlan(
     fun isMainActive(at: Long = System.currentTimeMillis()): Boolean =
         !manualActivation || (startDate != 0L && at >= startDate && at < manualExpiry())
 
+    internal fun canStartPackageAt(startedAt: Long, now: Long = System.currentTimeMillis()): Boolean {
+        return startedAt in 1L..now &&
+            copy(startDate = startedAt, endedAt = 0L).isMainActive(now) &&
+            (startedAt >= lastUpdateStamp || extras.none {
+                it.startStamp < lastUpdateStamp && it.expiryStamp > startedAt
+            })
+    }
+
     private fun manualExpiry(): Long {
         val scheduledExpiry = if (pauseExpiryOnWeekends && interval == TimeInterval.DAY) {
             fromTimestamp(startDate).plusWeekdayDuration(intervalMultiplier).toTimestamp()

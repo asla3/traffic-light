@@ -27,7 +27,6 @@ class DataPlanManager(
     private val dao: DataPlanDao,
     private val networkUsageManager: NetworkUsageManager,
 ) {
-    val plans: Flow<List<DataPlan>> = dao.allPlansFlow
     val activePlans: Flow<List<DataPlan>> = dao.activePlansFlow
     val activePlansWithNotifications: Flow<List<DataPlan>> = dao.getActivePlansWithNotificationsFlow()
     val activePlanNotificationsCount: Flow<Int> = dao.getActivePlansWithNotificationsCountFlow()
@@ -71,17 +70,29 @@ class DataPlanManager(
         dao.delete(hashedSubscriberID)
     }
 
-    suspend fun startManualPlan(hashedSubscriberID: String) = dataMutex.withLock {
-        val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock
-        if (!plan.configured || !plan.manualActivation) return@withLock
+    suspend fun startManualPlan(
+        hashedSubscriberID: String,
+        expectedStart: Long,
+        selectedStart: Long?,
+    ): Boolean = dataMutex.withLock {
+        val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock false
+        if (!plan.configured || !plan.manualActivation || plan.startDate != expectedStart) {
+            return@withLock false
+        }
         val now = System.currentTimeMillis()
-        val started = plan.startPackage(now)
-        val (updated, snapshot) = started.updateUsageAndSnapshot(networkUsageManager)
+        val startedAt = selectedStart ?: now
+        if (!plan.canStartPackageAt(startedAt, now)) return@withLock false
+
+        val started = plan.startPackage(startedAt)
+        val (updated, snapshot) = started.copy(
+            lastUpdateStamp = minOf(started.lastUpdateStamp, startedAt),
+        ).updateUsageAndSnapshot(networkUsageManager)
         dao.add(updated)
         snapshotCacheMutex.withLock {
             snapshotCache[hashedSubscriberID] = snapshot
             _snapshots.value = snapshotCache.toMap()
         }
+        true
     }
 
     suspend fun startManualPlanFromIntent(subscriber: String, startedAt: Long): Boolean = dataMutex.withLock {

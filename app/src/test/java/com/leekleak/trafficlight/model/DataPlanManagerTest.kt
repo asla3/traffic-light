@@ -1,11 +1,16 @@
 package com.leekleak.trafficlight.model
 
 import android.app.usage.NetworkStats
+import com.leekleak.core.util.DataSize
+import com.leekleak.core.util.DataSizeUnit
+import com.leekleak.core.util.fromTimestamp
 import com.leekleak.core.util.toTimestamp
 import com.leekleak.trafficlight.database.CryptoManager
 import com.leekleak.trafficlight.database.DataPlan
 import com.leekleak.trafficlight.database.DataPlanDao
+import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
+import com.leekleak.trafficlight.database.TimeInterval
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -20,7 +25,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +113,53 @@ class DataPlanManagerTest {
     @Test
     fun `refreshPlan returns null for a missing plan`() = runTest {
         assertNull(dataPlanManager.refreshPlan("missing"))
+    }
+
+    @Test
+    fun `manual activation can correct a package that was started too late`() = runTest {
+        val now = System.currentTimeMillis()
+        val selectedStart = now - 3_600_000L
+        val plan = testPlan().copy(
+            configured = true,
+            manualActivation = true,
+            interval = TimeInterval.DAY,
+            intervalMultiplier = 1,
+            startDate = now - 1_800_000L,
+            lastUpdateStamp = now,
+        )
+        dao.add(plan)
+
+        assertTrue(dataPlanManager.startManualPlan(plan.hashedSubscriberID, plan.startDate, selectedStart))
+        val started = dao.plans.value.single()
+        assertEquals(selectedStart, started.startDate)
+        assertEquals(fromTimestamp(selectedStart).plusDays(1).toTimestamp(), started.mainExpiryStamp)
+        coVerify { networkUsageManager.queryDetails(any(), any(), selectedStart, any()) }
+    }
+
+    @Test
+    fun `manual activation preserves settled add-on usage if the selected start overlaps it`() = runTest {
+        val now = System.currentTimeMillis()
+        val plan = testPlan().copy(
+            configured = true,
+            manualActivation = true,
+            interval = TimeInterval.DAY,
+            intervalMultiplier = 1,
+            startDate = 0L,
+            lastUpdateStamp = now - 30_000L,
+            extras = listOf(
+                DataPlanExtra(
+                    dataAmount = DataSize(1_000_000L),
+                    unit = DataSizeUnit.MB,
+                    startStamp = now - 120_000L,
+                    expiryStamp = now + 60_000L,
+                    dataUsed = 500_000L,
+                )
+            ),
+        )
+        dao.add(plan)
+
+        assertFalse(dataPlanManager.startManualPlan(plan.hashedSubscriberID, plan.startDate, now - 60_000L))
+        assertEquals(plan, dao.plans.value.single())
     }
 
     private fun testPlan(mainDataUsed: Long = 0L): DataPlan = DataPlan(

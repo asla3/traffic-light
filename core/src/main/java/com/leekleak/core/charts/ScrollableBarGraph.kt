@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -49,11 +48,13 @@ const val GOOD_BAR_SIZE = 92f
 @Composable
 fun ScrollableBarGraph(
     data: List<ScrollableBarData>,
+    monthSelected: Boolean = false,
     onSelect: (i: Int) -> Unit,
 ) {
     BoxWithConstraints {
         ScrollableBarGraphContent(
             data = data,
+            monthSelected = monthSelected,
             onSelect = onSelect,
             availableWidth = maxWidth,
         )
@@ -63,6 +64,7 @@ fun ScrollableBarGraph(
 @Composable
 private fun ScrollableBarGraphContent(
     data: List<ScrollableBarData>,
+    monthSelected: Boolean,
     onSelect: (i: Int) -> Unit,
     availableWidth: Dp,
 ) {
@@ -84,12 +86,17 @@ private fun ScrollableBarGraphContent(
 
     // The canvas has 20dp of horizontal padding on each side.
     val canvasWidth = with(density) { (availableWidth - 40.dp).toPx() }
-    val barWidth by remember(canvasWidth) { derivedStateOf {
+    val barWidth = remember(canvasWidth) {
         var barCount = (canvasWidth / GOOD_BAR_SIZE).roundToInt()
         barCount += if (barCount % 2 == 0) 1 else 0
         canvasWidth / barCount
-    } }
+    }
     val offset = remember(canvasWidth) { Animatable(-barWidth * data.size + canvasWidth) }
+
+    LaunchedEffect(data.size, barWidth, canvasWidth) {
+        val minOffset = canvasWidth - barWidth * data.size
+        offset.snapTo(minOffset)
+    }
 
     val selectorGoal = (canvasWidth)/2 - ((canvasWidth)/2) % barWidth
 
@@ -112,7 +119,7 @@ private fun ScrollableBarGraphContent(
         }
     }
 
-    val currentSelected by remember(selectorOffsetSnapped.value, offset.value) {
+    val currentSelected by remember(barWidth) {
         derivedStateOf {
             ((selectorOffsetSnapped.value - offset.value) / barWidth).roundToInt()
         }
@@ -239,8 +246,8 @@ private fun ScrollableBarGraphContent(
             scope = this,
             data = data,
             stretch = barAnimation,
-            y1Fractions = animatedFractions1.map { it.value },
-            y2Fractions = animatedFractions2.map { it.value },
+            y1Fractions = animatedFractions1,
+            y2Fractions = animatedFractions2,
             xOffset = offset.value.toInt(),
             xItemSpacing = barWidth,
             maximum = currentMax,
@@ -258,7 +265,8 @@ private fun ScrollableBarGraphContent(
             onMaximumChange = {
                 new -> currentMax = DataSize(new).getComparisonValue(metric)
             },
-            metric = metric
+            metric = metric,
+            monthSelected = monthSelected
         )
 
         barGraphHelper.drawBars(cornerRadius)

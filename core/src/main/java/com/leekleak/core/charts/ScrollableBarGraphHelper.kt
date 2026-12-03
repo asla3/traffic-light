@@ -17,8 +17,13 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,12 +31,8 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import com.leekleak.core.charts.model.ScrollableBarData
 import com.leekleak.core.util.DataSize
-import com.leekleak.core.util.getName
-import java.time.LocalDate
-import java.time.format.TextStyle
-import java.time.temporal.WeekFields
-import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 internal data class ScrollableBarGraphMetrics(
     val gridHeight: Float,
@@ -49,15 +50,16 @@ data class DoubleBar (
 internal data class MonthObject (
     val name: String,
     var xOffset: Float,
-    val visible: Int // -1 off to the left, 0 visible, 1 off to the right
+    val visible: Int, // -1 off to the left, 0 visible, 1 off to the right
+    val startIndex: Int
 )
 
 internal class ScrollableBarGraphHelper(
     private val scope: DrawScope,
     private val data: List<ScrollableBarData>,
     private val stretch: List<Animatable<Float, *>>,
-    private val y1Fractions: List<Float>,
-    private val y2Fractions: List<Float>,
+    private val y1Fractions: List<Animatable<Float, *>>,
+    private val y2Fractions: List<Animatable<Float, *>>,
     private val xOffset: Int = 0,
     private val xItemSpacing: Float = 30f,
     private val maximum: Long,
@@ -70,9 +72,11 @@ internal class ScrollableBarGraphHelper(
     private val padding: Float,
     private val onBarVisibilityChanged: (i: Int, visible: Boolean) -> Unit,
     private val onMaximumChange: (maximum: Long) -> Unit,
-    private val metric: Boolean = false
+    private val metric: Boolean = false,
+    private val monthSelected: Boolean = false
 ) {
     private val visibleIndices = mutableListOf<Int>()
+    private val selectedIndex = ((selectorOffset - xOffset) / xItemSpacing).roundToInt()
     internal val metrics = scope.buildMetrics()
 
     private fun DrawScope.textPaint(color: Color): Paint {
@@ -98,12 +102,13 @@ internal class ScrollableBarGraphHelper(
             val x2 = x1 + xItemSpacing
             val error = 64.dp.toPx()
 
-            if ((data[i].x.dayOfMonth == 1 || i == 0) && data[i].x != LocalDate.MIN) {
+            data[i].monthLabel?.let {
                 monthList.add(
                     MonthObject(
-                        data[i].x.month.getName(TextStyle.FULL_STANDALONE),
-                        x1,
-                        if (x1 <= 0) -1 else if (x1 >= size.width) 1 else 0
+                        name = it,
+                        xOffset = x1,
+                        visible = if (x1 <= 0) -1 else if (x1 >= size.width) 1 else 0,
+                        startIndex = i
                     )
                 )
             }
@@ -129,8 +134,8 @@ internal class ScrollableBarGraphHelper(
             val x = xItemSpacing * i + xOffset
 
             val barStretch = stretch[i].value
-            val y1f = y1Fractions[i]
-            val y2f = y2Fractions[i]
+            val y1f = y1Fractions[i].value
+            val y2f = y2Fractions[i].value
 
             val yOffset = (y1f + y2f) * gridHeight
             if (yOffset < 1f) continue
@@ -153,7 +158,7 @@ internal class ScrollableBarGraphHelper(
         return ScrollableBarGraphMetrics(
             gridHeight = gridHeight,
             gridWidth = gridWidth,
-            data,
+            data = data,
             rectList = rectList,
             monthList = monthList
         )
@@ -207,42 +212,45 @@ internal class ScrollableBarGraphHelper(
     internal fun drawTextLabelsOverXAndYAxis(color: Color, background: Color, textMeasurer: TextMeasurer) {
         scope.run {
             val monthPadding = 4.dp.toPx().toLong()
-            val firstDayValue = WeekFields.of(Locale.getDefault()).firstDayOfWeek.value
             for (i in visibleIndices) {
+                val label = data[i].label ?: continue
                 val xBottomLabel = xItemSpacing * (i + 0.5f)
-                if (data[i].x != LocalDate.MIN) {
-                    if (data[i].x.dayOfWeek.value == firstDayValue) {
-                        drawRoundRect(
-                            color = onBackgroundColor,
-                            topLeft = Offset(
-                                xItemSpacing * i + xOffset,
-                                size.height - 12.sp.toPx()
-                            ),
-                            size = Size(xItemSpacing, 16.sp.toPx()),
-                            cornerRadius = CornerRadius(8.dp.toPx())
-                        )
-                        drawContext.canvas.nativeCanvas.drawText(
-                            data[i].x.dayOfMonth.toString(),
-                            xBottomLabel + xOffset,
-                            size.height,
-                            textPaint(background)
-                        )
-                    } else {
-                        drawContext.canvas.nativeCanvas.drawText(
-                            data[i].x.dayOfMonth.toString(),
-                            xBottomLabel + xOffset,
-                            size.height,
-                            textPaint(color)
-                        )
-                    }
+                if (data[i].highlight) {
+                    drawRoundRect(
+                        color = onBackgroundColor,
+                        topLeft = Offset(
+                            xItemSpacing * i + xOffset,
+                            size.height - 12.sp.toPx()
+                        ),
+                        size = Size(xItemSpacing, 16.sp.toPx()),
+                        cornerRadius = CornerRadius(8.dp.toPx())
+                    )
                 }
+                drawContext.canvas.nativeCanvas.drawText(
+                    label,
+                    xBottomLabel + xOffset,
+                    size.height,
+                    textPaint(if (data[i].highlight) background else color).apply {
+                        if (!monthSelected && i == selectedIndex) flags = flags or Paint.UNDERLINE_TEXT_FLAG
+                    }
+                )
             }
 
             var lastVisibility = 1
             var lastOffset: Float = Float.MAX_VALUE
             for (i in metrics.monthList.size-1 downTo 0) {
-                val text = metrics.monthList[i].name
-                val result = textMeasurer.measure(text)
+                val month = metrics.monthList[i]
+                val text = month.name
+                val monthEndIndex = if (i == metrics.monthList.lastIndex) data.size else metrics.monthList[i + 1].startIndex
+                val result = textMeasurer.measure(
+                    if (monthSelected && selectedIndex in month.startIndex until monthEndIndex) {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(text) }
+                        }
+                    } else {
+                        AnnotatedString(text)
+                    }
+                )
                 val yOffset = (-result.size.height).toFloat() + 8.dp.toPx()
 
                 val snap = lastVisibility != -1 && metrics.monthList[i].visible == -1

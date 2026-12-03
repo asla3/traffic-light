@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,7 +70,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.MaterialTheme.typography
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +92,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,10 +113,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -127,21 +127,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leekleak.core.R
 import com.leekleak.core.charts.GraphTheme.wifiShape
 import com.leekleak.core.ui.components.BackAction
+import com.leekleak.core.ui.components.CategoryTitleSmallText
 import com.leekleak.core.ui.components.FancyDialog
+import com.leekleak.core.ui.components.HazeScaffold
+import com.leekleak.core.ui.components.NotificationWarningDialog
+import com.leekleak.core.ui.components.SearchField
+import com.leekleak.core.ui.components.SlideAnimatedVisibility
+import com.leekleak.core.ui.components.categoryTitleSmall
+import com.leekleak.core.ui.components.formatSizeValue
+import com.leekleak.core.ui.components.iconToggleButton
+import com.leekleak.core.ui.components.parseSizeNumber
+import com.leekleak.core.ui.components.preference.IconPreference
+import com.leekleak.core.ui.components.preference.Preference
+import com.leekleak.core.ui.components.preference.SliderComponent
+import com.leekleak.core.ui.components.preference.SwitchPreference
+import com.leekleak.core.ui.components.rememberSyncedIntInput
+import com.leekleak.core.ui.components.rememberSyncedSizeInput
+import com.leekleak.core.ui.components.sizeToBytes
 import com.leekleak.core.ui.navigation.Navigator
 import com.leekleak.core.ui.theme.LocalSizeMetric
 import com.leekleak.core.ui.theme.card
-import com.leekleak.core.ui.theme.doHyeonFont
 import com.leekleak.core.ui.theme.googleSans
-import com.leekleak.core.ui.theme.googleSansEmphasized
-import com.leekleak.core.util.CategoryTitleSmallText
+import com.leekleak.core.ui.theme.googleSansPlan
 import com.leekleak.core.util.DataSize
 import com.leekleak.core.util.DataSizeUnit
-import com.leekleak.core.util.PageTitle
-import com.leekleak.core.util.SearchField
-import com.leekleak.core.util.SlideAnimatedVisibility
-import com.leekleak.core.util.TOP_BAR_HEIGHT
-import com.leekleak.core.util.categoryTitleSmall
 import com.leekleak.core.util.clearFocusOnTap
 import com.leekleak.core.util.fromTimestamp
 import com.leekleak.core.util.openLink
@@ -153,28 +162,13 @@ import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.TimeInterval
 import com.leekleak.trafficlight.model.DataUID
 import com.leekleak.trafficlight.model.search
-import com.leekleak.trafficlight.ui.settings.IconPreference
-import com.leekleak.trafficlight.ui.settings.NotificationWarningDialog
-import com.leekleak.trafficlight.ui.settings.Preference
-import com.leekleak.trafficlight.ui.settings.SliderComponent
-import com.leekleak.trafficlight.ui.settings.SwitchPreference
 import com.leekleak.trafficlight.ui.theme.backgrounds
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import java.text.DecimalFormat
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.E
-import kotlin.math.max
 import kotlin.math.pow
-
-private enum class PendingNotificationSetting {
-    Foreground,
-    Live,
-    Budget,
-    Safety,
-}
 
 @Composable
 fun DataPlanConfig(
@@ -187,6 +181,7 @@ fun DataPlanConfig(
 
     val newPlan by viewModel.newPlan.collectAsStateWithLifecycle()
     val canEstimate by viewModel.canEstimate.collectAsStateWithLifecycle()
+    val dialogs by viewModel.planDialogs.collectAsStateWithLifecycle()
     val saveError by viewModel.saveError.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val saveErrorText = stringResource(R.string.plan_save_error)
@@ -196,28 +191,27 @@ fun DataPlanConfig(
             viewModel.dismissSaveError()
         }
     }
-    var showDeleteDialog by remember { mutableStateOf(false) }
 
     val showForegroundNotificationWarning by viewModel.showForegroundNotificationWarning.collectAsStateWithLifecycle()
     if (showForegroundNotificationWarning) {
         NotificationWarningDialog(onDismiss = viewModel::hideForegroundNotificationWarning)
     }
 
-    if (showDeleteDialog) {
+    if (dialogs.reset) {
         FancyDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = stringResource(R.string.delete_plan),
-            icon = R.drawable.deleted,
-            content = {Text(stringResource(R.string.delete_plan_confirmation))},
+            onDismissRequest = { viewModel.setShowResetDialog(false) },
+            title = stringResource(R.string.reset_plan),
+            icon = R.drawable.reset_wrench,
+            content = {Text(stringResource(R.string.reset_plan_confirmation))},
             actionButton = {
                 TextButton(
                     onClick = {
-                        viewModel.delete()
+                        viewModel.resetPlan()
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         navigator.goBack()
                     }
                 ) {
-                    Text(stringResource(R.string.delete), color = colorScheme.error)
+                    Text(stringResource(R.string.reset), color = colorScheme.error)
                 }
             }
         )
@@ -225,13 +219,343 @@ fun DataPlanConfig(
 
     val metric = LocalSizeMetric.current
 
-    Scaffold(
+    HazeScaffold(
         modifier = Modifier.clearFocusOnTap(),
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        title = stringResource(R.string.configure_plan),
+        scrollState = null,
+        backAction = BackAction.Normal(navigator),
+        actions = {
+            IconButton(
+                enabled = newPlan.configured,
+                onClick = { viewModel.setShowResetDialog(true) }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.reset_wrench),
+                    contentDescription = stringResource(R.string.reset),
+                )
+            }
+        },
+    ) { paddingValues ->
+        val layoutDirection = LocalLayoutDirection.current
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = paddingValues.calculateStartPadding(layoutDirection),
+                    top = paddingValues.calculateTopPadding(),
+                    end = paddingValues.calculateEndPadding(layoutDirection),
+                    bottom = paddingValues.calculateBottomPadding() + 72.dp,
+                )
+            ) {
+                item {
+                    val size by remember(newPlan, metric) { derivedStateOf {
+                        newPlan.mainDataSize.getAsUnit(newPlan.mainDataSizeUnit, metric)
+                    } }
+                    PlanSizeConfig (
+                        size = size,
+                        unit = newPlan.mainDataSizeUnit,
+                        onSizeUpdate = { size ->
+                            viewModel.updatePlan { it.copy(mainDataSize = DataSize(size)) }
+                        },
+                        onUnitUpdate = { unit ->
+                            viewModel.updatePlan {
+                                it.copy(
+                                    mainDataSize = DataSize((size * unit.toBits(if (metric) 1000.0 else 1024.0)).toLong()),
+                                    mainDataSizeUnit = unit
+                                )
+                            }
+                        }
+                    )
+                }
+                categoryTitleSmall { stringResource(R.string.type) }
+                typeConfig(
+                    plan = newPlan,
+                ) { plan ->
+                    viewModel.updatePlan { plan }
+                }
+                item {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        CategoryTitleSmallText(stringResource(R.string.usage))
+                        Spacer(modifier = Modifier.weight(1f))
+
+                    }
+                }
+                item {
+                    Column(
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .card()
+                    ) {
+                        Button(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            enabled = canEstimate,
+                            onClick = {
+                                viewModel.onCalculateUsage()
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.magic),
+                                contentDescription = null
+                            )
+                            Text(
+                                modifier = Modifier.padding(start = 8.dp),
+                                text = stringResource(R.string.estimate_usage)
+                            )
+                        }
+                        HorizontalDivider()
+                        if (!newPlan.manualActivation || newPlan.startDate != 0L) {
+                            UsageInputPreference(newPlan) { usage -> viewModel.updatePlan { it.copy(mainDataUsed = usage) } }
+                            HorizontalDivider()
+                        }
+                        ExtrasConfig(
+                            newPlan = newPlan,
+                            showAddExtraDialog = dialogs.addExtra,
+                            onShowAddExtraDialogChange = viewModel::setShowAddExtraDialog,
+                        ) { plan -> viewModel.updatePlan { it.copy(extras = plan.extras) } }
+                    }
+                }
+                if (newPlan.configured) {
+                    item { WeekendBonusPresetPreference(newPlan.hashedSubscriberID) }
+                    item { TaskerPlanPreference(newPlan.hashedSubscriberID) }
+                }
+                categoryTitleSmall { stringResource(R.string.zero_rated_apps) }
+                item {
+                    val suspiciousApps by viewModel.suspiciousApps.collectAsStateWithLifecycle()
+
+                    val excludedApps by remember { derivedStateOf {
+                        suspiciousApps.filter { newPlan.excludedApps.contains(it.uid) }
+                    } }
+                    val includedApps by remember { derivedStateOf {
+                        suspiciousApps.filter { !newPlan.excludedApps.contains(it.uid) }
+                    } }
+
+                    Column(
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .card()
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val brush = Brush.horizontalGradient(0.95f to Color.Black, 1f to Color.Transparent)
+                            AppSelector(
+                                uids = excludedApps,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                                    }
+                            ) { uid ->
+                                viewModel.updatePlan {
+                                    it.copy(excludedApps = it.excludedApps.filter { app -> app != uid })
+                                }
+                            }
+                            FilledIconButton (
+                                modifier = Modifier.padding(end = 8.dp),
+                                onClick = {
+                                    viewModel.setShowAppPicker(!dialogs.appPicker)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.add),
+                                    contentDescription = null
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(dialogs.appPicker, modifier = Modifier.fillMaxWidth()) {
+                            val textFieldState = rememberTextFieldState()
+                            val searchResults by produceState<List<DataUID>>(initialValue = includedApps, textFieldState.text) {
+                                value = includedApps.search(textFieldState.text.toString(), context)
+                            }
+
+                            Column(
+                                modifier = Modifier.padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                HorizontalDivider()
+                                AppSelector(searchResults, Modifier.fillMaxWidth()) { uid ->
+                                    viewModel.updatePlan {
+                                        it.copy(excludedApps = it.excludedApps +
+                                            (includedApps
+                                                .map { app -> app.uid }
+                                                .filter { app -> app == uid })
+                                        )
+                                    }
+                                }
+                                Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    SearchField(
+                                        textFieldState = textFieldState,
+                                        placeholder = stringResource(R.string.search),
+                                        icon = R.drawable.search
+                                    )
+                                }
+                            }
+                        }
+
+                    }
+                }
+                categoryTitleSmall { stringResource(R.string.notification) }
+                item {
+                    val notificationPermission by viewModel.notificationPermission.collectAsStateWithLifecycle()
+                    val notificationPermissionCallback = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        if (!granted) viewModel.clearPendingNotification()
+                    }
+                    LaunchedEffect(notificationPermission) {
+                        if (notificationPermission) viewModel.onNotificationPermissionGranted()
+                    }
+
+                    fun onNotificationValueChanged(
+                        enabled: Boolean,
+                        pending: PendingNotificationSetting,
+                        apply: (Boolean) -> Unit
+                    ) {
+                        if (enabled && !notificationPermission) {
+                            viewModel.onNotificationToggleRequested(pending)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionCallback.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            viewModel.clearPendingNotification()
+                            apply(enabled)
+                        }
+                    }
+
+                    SwitchPreference (
+                        title = stringResource(R.string.notification),
+                        summary = stringResource(R.string.plan_notification_description),
+                        icon = R.drawable.usage_notification,
+                        value = newPlan.notification && notificationPermission,
+                        onValueChanged = { enabled ->
+                            onNotificationValueChanged(
+                                enabled,
+                                PendingNotificationSetting.Foreground,
+                                viewModel::onForegroundNotificationValueChanged
+                            )
+                        },
+                    )
+                    SlideAnimatedVisibility(
+                        newPlan.notification &&
+                            notificationPermission &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+                    ) {
+                        Row (
+                            modifier = Modifier.height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SwitchPreference(
+                                modifier = Modifier.weight(1f),
+                                title = stringResource(R.string.live_notification),
+                                icon = R.drawable.app_badging,
+                                value = newPlan.liveNotification && notificationPermission,
+                                onValueChanged = { enabled ->
+                                    onNotificationValueChanged(
+                                        enabled,
+                                        PendingNotificationSetting.Live,
+                                        viewModel::onLiveNotificationValueChanged
+                                    )
+                                }
+                            )
+                            IconPreference(
+                                title = stringResource(R.string.help),
+                                icon = R.drawable.help,
+                                onClick = { openLink(activity, "https://github.com/leekleak/traffic-light/wiki/Troubleshooting#notifications") },
+                            )
+                        }
+                    }
+                    SwitchPreference(
+                        title = stringResource(R.string.budget_overshoot_warning),
+                        summary = stringResource(R.string.budget_overshoot_warning_description),
+                        icon = R.drawable.warning,
+                        value = newPlan.budgetWarning && notificationPermission,
+                        enabled = newPlan.mainDataSize.byteValue > 0,
+                        onValueChanged = { enabled ->
+                            onNotificationValueChanged(
+                                enabled,
+                                PendingNotificationSetting.Budget,
+                                viewModel::onBudgetNotificationValueChanged
+                            )
+                        }
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.safety_status_warning),
+                        summary = stringResource(R.string.safety_status_warning_description),
+                        icon = R.drawable.shield,
+                        value = newPlan.safetyWarning && notificationPermission,
+                        enabled = newPlan.mainDataSize.byteValue > 0,
+                        onValueChanged = { enabled ->
+                            onNotificationValueChanged(
+                                enabled,
+                                PendingNotificationSetting.Safety,
+                                viewModel::onSafetyNotificationValueChanged
+                            )
+                        }
+                    )
+                }
+                categoryTitleSmall { stringResource(R.string.notes) }
+                item {
+                    val noteState = rememberTextFieldState(newPlan.note)
+                    LaunchedEffect(noteState.text) {
+                        viewModel.updatePlan { it.copy(note = noteState.text.toString()) }
+                    }
+                    BasicTextField(
+                        state = noteState,
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .fillMaxWidth()
+                            .card()
+                            .padding(12.dp),
+                        textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
+                        cursorBrush = SolidColor(colorScheme.onSurface),
+                        decorator = { innerTextField ->
+                            if (noteState.text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.write_your_note_here),
+                                    style = typography.bodyLarge,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                )
+                            }
+                            innerTextField()
+                        }
+                    )
+                }
+                categoryTitleSmall { stringResource(R.string.background) }
+                item {
+                    LazyRow(
+                        modifier = Modifier.padding(vertical = 4.dp).card(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(8.dp)
+                    ) {
+                        items(backgrounds.size) { i ->
+                            BackgroundSelector(i, newPlan) {
+                                viewModel.updatePlan { it.copy(uiBackground = i) }
+                            }
+                        }
+                    }
+                }
+            }
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = paddingValues.calculateBottomPadding() + 72.dp),
+            )
+            Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding()) {
                 FloatingActionButton(
-                    modifier = Modifier.padding(16.dp).align(Alignment.BottomEnd),
+                    modifier = Modifier.padding(16.dp),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                         viewModel.save { navigator.goBack() }
@@ -244,336 +568,6 @@ fun DataPlanConfig(
                 }
             }
         }
-    ) { paddingValues ->
-        val hazeState = rememberHazeState()
-        LazyColumn(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .fillMaxSize()
-                .hazeSource(hazeState),
-            contentPadding = paddingValues
-        ) {
-            item {
-                val size by remember(newPlan, metric) { derivedStateOf {
-                    newPlan.mainDataSize.getAsUnit(newPlan.mainDataSizeUnit, metric)
-                } }
-                PlanSizeConfig (
-                    size = size,
-                    unit = newPlan.mainDataSizeUnit,
-                    onSizeUpdate = { size ->
-                        viewModel.updatePlan { it.copy(mainDataSize = DataSize(size)) }
-                    },
-                    onUnitUpdate = { unit ->
-                        viewModel.updatePlan {
-                            it.copy(
-                                mainDataSize = DataSize((size * unit.toBits(if (metric) 1000.0 else 1024.0)).toLong()),
-                                mainDataSizeUnit = unit
-                            )
-                        }
-                    }
-                )
-            }
-            categoryTitleSmall { stringResource(R.string.type) }
-            typeConfig(
-                plan = newPlan,
-            ) { plan ->
-                viewModel.updatePlan { plan }
-            }
-            item {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    CategoryTitleSmallText(stringResource(R.string.usage))
-                    Spacer(modifier = Modifier.weight(1f))
-
-                }
-            }
-            item {
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    enabled = canEstimate,
-                    onClick = {
-                        viewModel.onCalculateUsage()
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.magic),
-                        contentDescription = null
-                    )
-                    Text(
-                        modifier = Modifier.padding(start = 8.dp),
-                        text = stringResource(R.string.estimate_usage)
-                    )
-                }
-                if (!newPlan.manualActivation || newPlan.startDate != 0L) {
-                    UsageInputPreference(newPlan) { usage -> viewModel.updatePlan { it.copy(mainDataUsed = usage) } }
-                }
-                ExtrasConfig(newPlan) { plan -> viewModel.updatePlan { it.copy(extras = plan.extras) } }
-            }
-            if (newPlan.configured) {
-                item { WeekendBonusPresetPreference(newPlan.hashedSubscriberID) }
-                item { TaskerPlanPreference(newPlan.hashedSubscriberID) }
-            }
-            categoryTitleSmall { stringResource(R.string.zero_rated_apps) }
-            item {
-                val suspiciousApps by viewModel.suspiciousApps.collectAsStateWithLifecycle()
-
-                val excludedApps by remember { derivedStateOf {
-                    suspiciousApps.filter { newPlan.excludedApps.contains(it.uid) }
-                } }
-                val includedApps by remember { derivedStateOf {
-                    suspiciousApps.filter { !newPlan.excludedApps.contains(it.uid) }
-                } }
-
-                Column(
-                    modifier = Modifier
-                        .padding(vertical = 4.dp)
-                        .card()
-                        .padding(vertical = 8.dp),
-                ) {
-                    var addApps by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val brush = Brush.horizontalGradient(0.95f to Color.Black, 1f to Color.Transparent)
-                        AppSelector(
-                            uids = excludedApps,
-                            modifier = Modifier
-                                .weight(1f)
-                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                                }
-                        ) { uid ->
-                            viewModel.updatePlan {
-                                it.copy(excludedApps = it.excludedApps.filter { app -> app != uid })
-                            }
-                        }
-                        FilledIconButton (
-                            modifier = Modifier.padding(end = 8.dp),
-                            onClick = {
-                                addApps = !addApps
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.add),
-                                contentDescription = null
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(addApps, modifier = Modifier.fillMaxWidth()) {
-                        val textFieldState = rememberTextFieldState()
-                        val searchResults by produceState<List<DataUID>>(initialValue = includedApps, textFieldState.text) {
-                            value = includedApps.search(textFieldState.text.toString(), context)
-                        }
-
-                        Column(
-                            modifier = Modifier.padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            HorizontalDivider()
-                            AppSelector(searchResults, Modifier.fillMaxWidth()) { uid ->
-                                viewModel.updatePlan {
-                                    it.copy(excludedApps = it.excludedApps +
-                                        (includedApps
-                                            .map { app -> app.uid }
-                                            .filter { app -> app == uid })
-                                    )
-                                }
-                            }
-                            Box(modifier = Modifier.padding(horizontal = 8.dp)) {
-                                SearchField(
-                                    textFieldState = textFieldState,
-                                    placeholder = stringResource(R.string.search),
-                                    icon = painterResource(R.drawable.search)
-                                )
-                            }
-                        }
-                    }
-
-                }
-            }
-            categoryTitleSmall { stringResource(R.string.notification) }
-            item {
-                val notificationPermission by viewModel.notificationPermission.collectAsStateWithLifecycle()
-                var pendingNotification by rememberSaveable {
-                    mutableStateOf<PendingNotificationSetting?>(null)
-                }
-                val notificationPermissionCallback = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (!granted) pendingNotification = null
-                }
-                LaunchedEffect(notificationPermission) {
-                    val pending = pendingNotification
-                    if (notificationPermission && pending != null) {
-                        pendingNotification = null
-                        when (pending) {
-                            PendingNotificationSetting.Foreground ->
-                                viewModel.onForegroundNotificationValueChanged(true)
-                            PendingNotificationSetting.Live ->
-                                viewModel.onLiveNotificationValueChanged(true)
-                            PendingNotificationSetting.Budget ->
-                                viewModel.onBudgetNotificationValueChanged(true)
-                            PendingNotificationSetting.Safety ->
-                                viewModel.onSafetyNotificationValueChanged(true)
-                        }
-                    }
-                }
-
-                fun onNotificationValueChanged(
-                    enabled: Boolean,
-                    pending: PendingNotificationSetting,
-                    apply: (Boolean) -> Unit
-                ) {
-                    if (enabled && !notificationPermission) {
-                        pendingNotification = pending
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermissionCallback.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    } else {
-                        pendingNotification = null
-                        apply(enabled)
-                    }
-                }
-
-                SwitchPreference (
-                    title = stringResource(R.string.notification),
-                    summary = stringResource(R.string.plan_notification_description),
-                    icon = R.drawable.usage_notification,
-                    value = newPlan.notification && notificationPermission,
-                    onValueChanged = { enabled ->
-                        onNotificationValueChanged(
-                            enabled,
-                            PendingNotificationSetting.Foreground,
-                            viewModel::onForegroundNotificationValueChanged
-                        )
-                    },
-                )
-                SlideAnimatedVisibility(
-                    newPlan.notification &&
-                        notificationPermission &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
-                ) {
-                    Row (
-                        modifier = Modifier.height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SwitchPreference(
-                            modifier = Modifier.weight(1f),
-                            title = stringResource(R.string.live_notification),
-                            icon = R.drawable.app_badging,
-                            value = newPlan.liveNotification && notificationPermission,
-                            onValueChanged = { enabled ->
-                                onNotificationValueChanged(
-                                    enabled,
-                                    PendingNotificationSetting.Live,
-                                    viewModel::onLiveNotificationValueChanged
-                                )
-                            }
-                        )
-                        IconPreference(
-                            title = stringResource(R.string.help),
-                            painter = painterResource(R.drawable.help),
-                            onClick = { openLink(activity, "https://github.com/leekleak/traffic-light/wiki/Troubleshooting#notifications") },
-                        )
-                    }
-                }
-                SwitchPreference(
-                    title = stringResource(R.string.budget_overshoot_warning),
-                    summary = stringResource(R.string.budget_overshoot_warning_description),
-                    icon = R.drawable.warning,
-                    value = newPlan.budgetWarning && notificationPermission,
-                    enabled = newPlan.mainDataSize.byteValue > 0,
-                    onValueChanged = { enabled ->
-                        onNotificationValueChanged(
-                            enabled,
-                            PendingNotificationSetting.Budget,
-                            viewModel::onBudgetNotificationValueChanged
-                        )
-                    }
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.safety_status_warning),
-                    summary = stringResource(R.string.safety_status_warning_description),
-                    icon = R.drawable.shield,
-                    value = newPlan.safetyWarning && notificationPermission,
-                    enabled = newPlan.mainDataSize.byteValue > 0,
-                    onValueChanged = { enabled ->
-                        onNotificationValueChanged(
-                            enabled,
-                            PendingNotificationSetting.Safety,
-                            viewModel::onSafetyNotificationValueChanged
-                        )
-                    }
-                )
-            }
-            categoryTitleSmall { stringResource(R.string.notes) }
-            item {
-                val noteState = rememberTextFieldState(newPlan.note)
-                LaunchedEffect(noteState.text) {
-                    viewModel.updatePlan { it.copy(note = noteState.text.toString()) }
-                }
-                BasicTextField(
-                    state = noteState,
-                    modifier = Modifier
-                        .padding(vertical = 4.dp)
-                        .fillMaxWidth()
-                        .card()
-                        .padding(12.dp),
-                    textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
-                    cursorBrush = SolidColor(colorScheme.onSurface),
-                    decorator = { innerTextField ->
-                        if (noteState.text.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.write_your_note_here),
-                                style = typography.bodyLarge,
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
-            }
-            categoryTitleSmall { stringResource(R.string.background) }
-            item {
-                LazyRow(
-                    modifier = Modifier.padding(vertical = 4.dp).card(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(8.dp)
-                ) {
-                    items(backgrounds.size) { i ->
-                        BackgroundSelector(i, newPlan) {
-                            viewModel.updatePlan { it.copy(uiBackground = i) }
-                        }
-                    }
-                }
-            }
-        }
-        PageTitle (
-            backAction = BackAction.Normal(navigator),
-            hazeState = hazeState,
-            text = stringResource(R.string.configure_plan),
-            customElement = {
-                IconButton(
-                    enabled = newPlan.configured,
-                    onClick = { showDeleteDialog = true }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.deleted),
-                        contentDescription = stringResource(R.string.delete),
-                    )
-                }
-            }
-        )
     }
 }
 
@@ -587,26 +581,27 @@ private fun LazyListScope.typeConfig(
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .card()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
             val interval by remember(plan) { derivedStateOf { plan.interval } }
             val monthlyString = stringResource(R.string.monthly)
             val customString = stringResource(R.string.custom)
+            val toggleButtonContainerColors = IconButtonDefaults.iconButtonColors(containerColor = colorScheme.surfaceContainerHighest)
             ButtonGroup(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 expandedRatio = 0.05f,
-                overflowIndicator = {}
+                overflowIndicator = {},
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                toggleableItem(
-                    checked = interval == TimeInterval.MONTH,
-                    label = monthlyString,
+                iconToggleButton(
+                    selected = interval == TimeInterval.MONTH,
+                    text = monthlyString,
                     icon = {
                         Icon(
                             painter = painterResource(R.drawable.calendar_month),
                             contentDescription = null
                         )
                     },
-                    onCheckedChange = {
+                    onSelect = {
                         onPlanChange(plan.copy(
                             interval = TimeInterval.MONTH,
                             manualActivation = false,
@@ -621,21 +616,23 @@ private fun LazyListScope.typeConfig(
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                     },
                     weight = 1f,
+                    unselectedColors = toggleButtonContainerColors
                 )
-                toggleableItem(
-                    checked = interval == TimeInterval.DAY,
-                    label = customString,
+                iconToggleButton(
+                    selected = interval == TimeInterval.DAY,
+                    text = customString,
                     icon = {
                         Icon(
                             painter = painterResource(R.drawable.custom),
                             contentDescription = null
                         )
                     },
-                    onCheckedChange = {
+                    onSelect = {
                         onPlanChange(plan.copy(interval = TimeInterval.DAY))
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                     },
                     weight = 1f,
+                    unselectedColors = toggleButtonContainerColors
                 )
             }
 
@@ -672,10 +669,10 @@ private fun LazyListScope.typeConfig(
                 if (currentInterval == TimeInterval.MONTH) {
                     Column {
                         SliderComponent(
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             modifierLabelText = Modifier.width(46.dp),
                             title = stringResource(R.string.reset_day),
-                            icon = painterResource(R.drawable.history_2),
+                            icon = R.drawable.history_2,
                             value = selectedMonthDay.toLong(),
                             values = remember { (1L..28L).map { it to null } },
                             onValueChanged = {
@@ -826,8 +823,8 @@ private fun UsageInputPreference(
 
 @Composable
 private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: LocalTime, multiplier: Int) -> Unit) {
-    var selectedDate by remember { mutableStateOf(fromTimestamp(newPlan.startDate).toLocalDate()) }
-    var selectedTime by remember { mutableStateOf(fromTimestamp(newPlan.startDate).toLocalTime()) }
+    val selectedDate = fromTimestamp(newPlan.startDate).toLocalDate()
+    val selectedTime = fromTimestamp(newPlan.startDate).toLocalTime()
 
     val datePickerState = rememberDatePickerState(
         initialSelectedDateMillis = newPlan.startDate,
@@ -839,22 +836,22 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
         initialMinute = selectedTime.minute,
     )
 
-    val textFieldState = rememberTextFieldState((newPlan.intervalMultiplier).toString())
+    val textFieldState = rememberSyncedIntInput(
+        value = newPlan.intervalMultiplier,
+        onChange = { onChange(selectedDate, selectedTime, it) },
+    )
 
-    LaunchedEffect(selectedDate, selectedTime, textFieldState.text) {
-        val multiplier = max(textFieldState.text.toString().toIntOrNull() ?: 1, 1)
-        onChange(selectedDate, selectedTime, multiplier)
-    }
+    fun currentMultiplier(): Int = textFieldState.text.toString().toIntOrNull() ?: 1
 
     DateAndTimePicker(
-        selectedDate,
-        selectedTime,
-        datePickerState,
-        timePickerState,
-        contentPadding = PaddingValues(8.dp),
-        onDateSelect = {selectedDate = it},
-        onTimeSelect = {selectedTime = it}
-    ) { fontFamily ->
+        selectedDate = selectedDate,
+        selectedTime = selectedTime,
+        datePickerState = datePickerState,
+        timePickerState = timePickerState,
+        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 16.dp),
+        onDateSelect = { onChange(it, selectedTime, currentMultiplier()) },
+        onTimeSelect = { onChange(selectedDate, it, currentMultiplier()) },
+    ) {
         item {
             Column(
                 modifier = Modifier.width(IntrinsicSize.Max)
@@ -864,10 +861,7 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(painterResource(R.drawable.length), null)
-                    Text(
-                        text = stringResource(R.string.length),
-                        fontFamily = fontFamily,
-                    )
+                    Text(stringResource(R.string.length))
                 }
                 Row(
                     modifier = Modifier
@@ -900,7 +894,7 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
 }
 
 @Composable
-private fun DateAndTimePicker(
+internal fun DateAndTimePicker(
     selectedDate: LocalDate?,
     selectedTime: LocalTime?,
     datePickerState: DatePickerState,
@@ -908,10 +902,9 @@ private fun DateAndTimePicker(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onDateSelect: (date: LocalDate) -> Unit,
     onTimeSelect: (time: LocalTime) -> Unit,
-    extraItems: LazyListScope.(font: FontFamily) -> Unit = {}
+    extraItems: LazyListScope.() -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
-    val fontFamily = remember { googleSans(weight = 600f) }
     var datePickerVisible by remember { mutableStateOf(false) }
     var timePickerVisible by remember { mutableStateOf(false) }
     LazyRow(
@@ -926,10 +919,7 @@ private fun DateAndTimePicker(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(painterResource(R.drawable.day), null)
-                    Text(
-                        text = stringResource(R.string.day),
-                        fontFamily = fontFamily
-                    )
+                    Text(stringResource(R.string.day))
                 }
                 Button(
                     shape = MaterialTheme.shapes.medium,
@@ -949,10 +939,7 @@ private fun DateAndTimePicker(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(painterResource(R.drawable.clock), null)
-                    Text(
-                        text = stringResource(R.string.time),
-                        fontFamily = fontFamily,
-                    )
+                    Text(stringResource(R.string.time))
                 }
                 Button(
                     shape = MaterialTheme.shapes.medium,
@@ -965,7 +952,7 @@ private fun DateAndTimePicker(
                 }
             }
         }
-        extraItems(fontFamily)
+        extraItems()
     }
     if (datePickerVisible) {
         DatePickerDialog(
@@ -1057,7 +1044,7 @@ fun AppSelector(
                 Text(
                     modifier = Modifier.padding(start = 8.dp),
                     text = stringResource(R.string.no_apps),
-                    fontFamily = googleSansEmphasized(),
+                    fontFamily = googleSansPlan(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = colorScheme.onSurfaceVariant
@@ -1119,7 +1106,6 @@ fun PlanSizeConfig(
 ) {
     Box(
         modifier = Modifier
-            .padding(top = TOP_BAR_HEIGHT)
             .height(172.dp * 1.5f)
             .fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -1185,7 +1171,7 @@ fun PlanSizeConfig(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
             ) {
-                val fontFamilyDoHyeon = remember { doHyeonFont() }
+                val font = remember { googleSansPlan() }
                 BasicTextField(
                     state = fieldState,
                     modifier = Modifier
@@ -1203,7 +1189,7 @@ fun PlanSizeConfig(
                         keyboardType = KeyboardType.Number
                     ),
                     textStyle = TextStyle(
-                        fontFamily = fontFamilyDoHyeon,
+                        fontFamily = font,
                         fontSize = 64.sp,
                         color = colorScheme.onPrimaryContainer,
                         textAlign = TextAlign.End,
@@ -1221,8 +1207,8 @@ fun PlanSizeConfig(
                             onUnitUpdate(if (unit == DataSizeUnit.GB) DataSizeUnit.MB else DataSizeUnit.GB)
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
-                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
-                    fontFamily = fontFamilyDoHyeon,
+                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+                    fontFamily = font,
                     fontSize = 24.sp,
                     maxLines = 1,
                     color = colorScheme.primaryContainer,
@@ -1236,60 +1222,69 @@ fun PlanSizeConfig(
 @Composable
 private fun ExtrasConfig(
     newPlan: DataPlan,
-    modifier: Modifier = Modifier,
+    showAddExtraDialog: Boolean,
+    onShowAddExtraDialogChange: (Boolean) -> Unit,
     onPlanChange: (plan: DataPlan) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    var showAddExtraDialog by remember { mutableStateOf(false) }
+    var extraPendingDeletion by remember { mutableStateOf<DataPlanExtra?>(null) }
+
+    extraPendingDeletion?.let { pendingExtra ->
+        FancyDialog(
+            onDismissRequest = { extraPendingDeletion = null },
+            title = stringResource(R.string.delete_extra),
+            icon = R.drawable.deleted,
+            content = { Text(stringResource(R.string.delete_extra_confirmation)) },
+            actionButton = {
+                TextButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onPlanChange(newPlan.copy(extras = newPlan.extras.filter { it.id != pendingExtra.id }))
+                        extraPendingDeletion = null
+                    }
+                ) {
+                    Text(stringResource(R.string.delete), color = colorScheme.error)
+                }
+            }
+        )
+    }
 
     val extrasWithAdd = newPlan.extras.map { it as Any? } + listOf(null)
-    Column(modifier = modifier) {
+    Column(
+        modifier = Modifier.padding(horizontal = 4.dp).padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         extrasWithAdd.chunked(2).forEach { chunk ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 chunk.forEach { extra ->
                     if (extra is DataPlanExtra) {
-                        Box(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    extraPendingDeletion = extra
+                                }
+                        ) {
                             ExtraGraph(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        colorScheme.surfaceContainer,
-                                        MaterialTheme.shapes.medium
+                                        colorScheme.surface,
+                                        MaterialTheme.shapes.small
                                     ),
                                 extra = extra,
                                 showOnlyMax = false
                             )
-                            FilledIconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onPlanChange(newPlan.copy(extras = newPlan.extras.filter { it.id != extra.id }))
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(32.dp),
-                                shape = MaterialTheme.shapes.small,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = colorScheme.errorContainer.copy(alpha = 0.8f),
-                                    contentColor = colorScheme.onErrorContainer
-                                )
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.close),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
                         }
                     } else {
                         if (showAddExtraDialog) {
                             AddExtraDialog(
-                                onDismiss = { showAddExtraDialog = false },
+                                onDismiss = { onShowAddExtraDialogChange(false) },
                                 onConfirm = { extra ->
                                     onPlanChange(newPlan.copy(extras = newPlan.extras + extra))
                                 }
@@ -1300,10 +1295,10 @@ private fun ExtrasConfig(
                                 .weight(1f)
                                 .height(128.dp)
                                 .clip(MaterialTheme.shapes.medium)
-                                .background(colorScheme.surfaceContainer)
+                                .background(colorScheme.surface)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    showAddExtraDialog = true
+                                    onShowAddExtraDialogChange(true)
                                 },
                             contentAlignment = Alignment.Center
                         ) {

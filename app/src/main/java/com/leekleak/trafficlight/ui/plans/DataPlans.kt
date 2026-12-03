@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,7 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -48,8 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -67,18 +65,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.leekleak.core.R
 import com.leekleak.core.ui.components.BackAction
+import com.leekleak.core.ui.components.CategoryTitleText
 import com.leekleak.core.ui.components.HazeScaffold
+import com.leekleak.core.ui.components.InfoCard
+import com.leekleak.core.ui.components.MiniCard
+import com.leekleak.core.ui.components.MiniCardState
+import com.leekleak.core.ui.components.ShizukuStoppedTag
+import com.leekleak.core.ui.components.TrendCard
 import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
 import com.leekleak.core.ui.theme.LocalSizeMetric
-import com.leekleak.core.ui.theme.card
-import com.leekleak.core.ui.theme.googleSans
-import com.leekleak.core.util.CategoryTitleText
 import com.leekleak.core.util.DataSize
-import com.leekleak.core.util.MiniCard
-import com.leekleak.core.util.MiniCardState
-import com.leekleak.core.util.TrendCard
-import com.leekleak.core.util.shelfShape
-import com.leekleak.trafficlight.BuildConfig
 import com.leekleak.trafficlight.charts.ActivityDay
 import com.leekleak.trafficlight.charts.ActivityGraph
 import com.leekleak.trafficlight.charts.AppGraph
@@ -87,14 +83,8 @@ import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataPlan
 import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
-import com.leekleak.trafficlight.ui.settings.InfoCard
-import kotlinx.coroutines.launch
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.Flow
-
-private val DataPlansUiState.showShizukuHint: Boolean
-    get() = BuildConfig.SHIZUKU && !shizukuTracking
+import kotlinx.coroutines.launch
 
 @Composable
 fun DataPlans(
@@ -103,7 +93,7 @@ fun DataPlans(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan, Long?) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
     startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
     activationErrors: Flow<Unit>,
@@ -137,6 +127,9 @@ fun DataPlans(
         scrollState = null,
         backAction = BackAction.None,
         extraPadding = LocalNavigationBarPadding.current,
+        actions = {
+            if (uiState.showShizukuNotRunning) ShizukuStoppedTag()
+        },
     ) { paddingValues ->
         Box(Modifier.fillMaxSize()) {
             if (isWidescreen) {
@@ -179,33 +172,39 @@ private fun DataPlansSinglePane(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan, Long?) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
     startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    Column(
+    val startPadding = paddingValues.calculateStartPadding(layoutDirection)
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            top = paddingValues.calculateTopPadding(),
+            bottom = paddingValues.calculateBottomPadding()
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Spacer(Modifier.height(paddingValues.calculateTopPadding()))
         if (uiState.activePlans.isNotEmpty() || uiState.showShizukuHint) {
-            DataPlanPager(
-                initialPlanHash = initialPlanHash,
-                startPadding = paddingValues.calculateStartPadding(layoutDirection) + 8.dp,
-                endPadding = paddingValues.calculateEndPadding(layoutDirection) + 8.dp,
-                uiState = uiState,
-                selectDataPlan = selectDataPlan,
-                grantShizuku = grantShizuku
-            )
+            item(key = "plans") {
+                DataPlanPager(
+                    initialPlanHash = initialPlanHash,
+                    startPadding = startPadding + 8.dp,
+                    endPadding = paddingValues.calculateEndPadding(layoutDirection) + 8.dp,
+                    uiState = uiState,
+                    selectDataPlan = selectDataPlan,
+                    grantShizuku = grantShizuku
+                )
+            }
         }
-        DataPlanInsights(
-            bottomPadding = paddingValues.calculateBottomPadding(),
+        dataPlanInsights(
             uiState = uiState,
             onConfigurePlan = goToPlanConfig,
             onStartManualPlan = startManualPlan,
             onEndManualPlan = endManualPlan,
             onStartWeekendBonus = startWeekendBonus,
+            horizontalPadding = startPadding
         )
     }
 }
@@ -217,7 +216,7 @@ private fun DataPlansTwoPane(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan) -> Unit,
+    startManualPlan: (DataPlan, Long?) -> Unit,
     endManualPlan: (DataPlan) -> Unit,
     startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
 ) {
@@ -261,18 +260,20 @@ private fun DataPlansTwoPane(
                 }
             }
         }
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxHeight()
+                .fillMaxHeight(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = paddingValues.calculateTopPadding(),
+                bottom = paddingValues.calculateBottomPadding() + 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Spacer(Modifier.height(paddingValues.calculateTopPadding()))
-            DataPlanInsights(
+            dataPlanInsights(
                 uiState = uiState,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(bottom = paddingValues.calculateBottomPadding()),
-                shape = MaterialTheme.shapes.large,
                 onConfigurePlan = goToPlanConfig,
                 onStartManualPlan = startManualPlan,
                 onEndManualPlan = endManualPlan,
@@ -302,7 +303,7 @@ private fun DataPlanPager(
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pageCount })
     
     LaunchedEffect(pagerState.settledPage) {
-        activePlans.getOrNull(pagerState.settledPage)?.let(selectDataPlan)
+        selectDataPlan(activePlans.getOrNull(pagerState.settledPage))
     }
 
     LaunchedEffect(uiState.selectedPlan) {
@@ -379,7 +380,7 @@ private fun ShizukuHintCard(
         )
         if (!shizukuRunning) {
             Text(
-                text = stringResource(R.string.shizuku_not_running),
+                text = stringResource(R.string.shizuku_stopped),
                 color = colorScheme.secondary,
                 textAlign = TextAlign.Center
             )
@@ -398,141 +399,140 @@ private fun ShizukuHintCard(
     }
 }
 
-@Composable
-private fun DataPlanInsights(
-    modifier: Modifier = Modifier,
-    bottomPadding: Dp = 16.dp,
+private fun LazyListScope.dataPlanInsights(
     uiState: DataPlansUiState,
     onConfigurePlan: (DataPlan) -> Unit,
-    onStartManualPlan: (DataPlan) -> Unit,
+    onStartManualPlan: (DataPlan, Long?) -> Unit,
     onEndManualPlan: (DataPlan) -> Unit,
     onStartWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
-    shape: Shape = shelfShape
+    horizontalPadding: Dp = 0.dp,
 ) {
-    val contentPadding = PaddingValues(
-        start = 16.dp,
-        top = 0.dp,
-        end = 16.dp,
-        bottom = bottomPadding
-    )
-    val listState = rememberLazyListState()
-
-    LazyColumn(
-        modifier = modifier
-            .clip(shape)
-            .background(colorScheme.surfaceContainer)
-            .fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        state = listState
-    ) {
-        item{}
-        val plan = uiState.selectedPlan
-        val snapshot = uiState.planSnapshots[plan]
-        if (plan?.configured == false) configurePlanItem(plan, onConfigurePlan)
-        if (plan != null && plan.configured && plan.manualActivation) {
-            item(key = "start_manual_plan") {
-                var confirmRestart by rememberSaveable(plan.hashedSubscriberID) { mutableStateOf(false) }
-                val active = plan.isMainActive()
-                FilledTonalButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        if (active) confirmRestart = true else onStartManualPlan(plan)
-                    },
-                ) {
-                    Text(stringResource(if (active) R.string.plan_start_new else R.string.plan_start_now))
-                }
-                if (active) {
-                    var confirmEnd by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
-                    TextButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { confirmEnd = true },
-                    ) {
-                        Text(stringResource(R.string.plan_end_now))
-                    }
-                    if (confirmEnd) {
-                        AlertDialog(
-                            onDismissRequest = { confirmEnd = false },
-                            title = { Text(stringResource(R.string.plan_end_now)) },
-                            text = { Text(stringResource(R.string.plan_end_confirmation)) },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    confirmEnd = false
-                                    onEndManualPlan(plan)
-                                }) { Text(stringResource(R.string.plan_end_now)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { confirmEnd = false }) {
-                                    Text(stringResource(R.string.cancel))
-                                }
-                            },
-                        )
-                    }
-                }
-                if (confirmRestart) {
-                    AlertDialog(
-                        onDismissRequest = { confirmRestart = false },
-                        title = { Text(stringResource(R.string.plan_start_new)) },
-                        text = { Text(stringResource(R.string.plan_start_new_confirmation)) },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                confirmRestart = false
-                                onStartManualPlan(plan)
-                            }) {
-                                Text(stringResource(R.string.plan_start_now))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { confirmRestart = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        },
+    val plan = uiState.selectedPlan
+    val snapshot = uiState.planSnapshots[plan]
+    if (plan?.configured == false) configurePlanItem(plan, onConfigurePlan, horizontalPadding)
+    if (plan?.configured == true && plan.manualActivation) {
+        item(key = "manual_package") {
+            ManualPackageActions(
+                plan = plan,
+                modifier = Modifier.animateItem().padding(horizontal = horizontalPadding),
+                onStart = { onStartManualPlan(plan, it) },
+                onEnd = { onEndManualPlan(plan) },
+            )
+        }
+    }
+    if (plan != null && snapshot != null) {
+        if (plan.note.isNotEmpty()) {
+            item(key = "note") {
+                Box(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+                    InfoCard(
+                        title = stringResource(R.string.note),
+                        description = plan.note,
+                        icon = R.drawable.sticky_note_2,
+                        backgroundColor = colorScheme.surface
                     )
                 }
             }
         }
-        if (plan != null && plan.configured) {
-            item(key = "weekend_bonus") {
-                WeekendBonusCard(
-                    plan = plan,
-                    snapshot = snapshot,
-                    onStart = { bonus -> onStartWeekendBonus(plan, bonus) },
-                )
-            }
+        if (plan.mainDataSize.byteValue > 0) usageInsights(uiState, horizontalPadding)
+    }
+    if (plan?.configured == true && plan.simIndex >= 0) {
+        item(key = "weekend_bonus") {
+            WeekendBonusRow(
+                plan = plan,
+                snapshot = snapshot,
+                modifier = Modifier.animateItem().padding(horizontal = horizontalPadding),
+                onStart = { onStartWeekendBonus(plan, it) },
+            )
         }
-        if (plan != null && snapshot != null) {
-            if (plan.note.isNotEmpty()) {
-                item(key = "note") {
-                    Box(Modifier.animateItem()) {
-                        InfoCard(
-                            title = stringResource(R.string.note),
-                            description = plan.note,
-                            icon = painterResource(R.drawable.sticky_note_2),
-                            backgroundColor = colorScheme.surface
-                        )
+    }
+    if (plan != null && snapshot != null) {
+        extras(snapshot, horizontalPadding)
+        uiState.topApps?.let { topApps(it, horizontalPadding) }
+        if (plan.mainDataSize.byteValue > 0 && plan.isMainActive()) budgetInsights(uiState, horizontalPadding)
+        uiState.activityUsage?.let { activity(it, plan, horizontalPadding) }
+    }
+    if (plan?.configured == true) configurePlanItem(plan, onConfigurePlan, horizontalPadding)
+}
+
+@Composable
+private fun ManualPackageActions(
+    plan: DataPlan,
+    modifier: Modifier,
+    onStart: (Long?) -> Unit,
+    onEnd: () -> Unit,
+) {
+    var showStart by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
+    var showEnd by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
+    val active = plan.isMainActive()
+    val startLabel = stringResource(if (active) R.string.plan_start_new else R.string.plan_start_package)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalButton(modifier = Modifier.weight(1f), onClick = { showStart = true }) {
+            Text(startLabel)
+        }
+        if (active) {
+            TextButton(onClick = { showEnd = true }) { Text(stringResource(R.string.plan_end_now)) }
+        }
+    }
+    if (showStart) {
+        var selectedStart by rememberSaveable { mutableStateOf<Long?>(null) }
+        AlertDialog(
+            onDismissRequest = { showStart = false },
+            title = { Text(startLabel) },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (active) Text(stringResource(R.string.plan_start_new_confirmation))
+                    PlanStartTime(selectedStart) { selectedStart = it }
+                    if (selectedStart?.let { !plan.canStartPackageAt(it) } == true) {
+                        Text(stringResource(R.string.plan_invalid_package_start), color = colorScheme.error)
                     }
                 }
-            }
-            if (plan.mainDataSize.byteValue > 0) usageInsights(uiState)
-            extras(snapshot)
-            uiState.topApps?.let { topApps(it) }
-            if (plan.mainDataSize.byteValue > 0 && plan.isMainActive()) {
-                budgetInsights(uiState)
-            }
-            uiState.activityUsage?.let { activity(it, plan) }
-        }
-        if (plan?.configured == true) configurePlanItem(plan, onConfigurePlan)
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedStart?.let { plan.canStartPackageAt(it) } ?: true,
+                    onClick = {
+                        showStart = false
+                        onStart(selectedStart)
+                    },
+                ) { Text(stringResource(R.string.start)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStart = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    if (showEnd && active) {
+        AlertDialog(
+            onDismissRequest = { showEnd = false },
+            title = { Text(stringResource(R.string.plan_end_now)) },
+            text = { Text(stringResource(R.string.plan_end_confirmation)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showEnd = false
+                    onEnd()
+                }) { Text(stringResource(R.string.plan_end_now)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEnd = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 
 private fun LazyListScope.configurePlanItem(
     plan: DataPlan,
-    onConfigurePlan: (DataPlan) -> Unit
+    onConfigurePlan: (DataPlan) -> Unit,
+    horizontalPadding: Dp = 0.dp,
 ) {
     item(key = "configure") {
         val haptic = LocalHapticFeedback.current
         FilledTonalButton(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding),
             shape = MaterialTheme.shapes.large,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -548,36 +548,38 @@ private fun LazyListScope.configurePlanItem(
     }
 }
 
-private fun LazyListScope.extras(snapshot: DataPlanSnapshot) {
+private fun LazyListScope.extras(
+    snapshot: DataPlanSnapshot,
+    horizontalPadding: Dp = 0.dp,
+) {
     val activeExtras = snapshot.extras.filter { !it.expired && !it.weekendBonus }
     if (activeExtras.isEmpty()) return
 
     item(key = "extras") {
-        CategoryTitleText(stringResource(R.string.extras))
-        Column(
-            modifier = Modifier.animateItem(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            activeExtras.chunked(2).forEach { chunk ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ExtraGraph(
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(colorScheme.surface, MaterialTheme.shapes.medium),
-                        extra = chunk[0]
-                    )
-                    if (chunk.size > 1) {
+        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+            CategoryTitleText(stringResource(R.string.extras))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                activeExtras.chunked(2).forEach { chunk ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         ExtraGraph(
                             modifier = Modifier
                                 .weight(1f)
                                 .background(colorScheme.surface, MaterialTheme.shapes.medium),
-                            extra = chunk[1]
+                            extra = chunk[0]
                         )
-                    } else {
-                        Box(Modifier.weight(1f))
+                        if (chunk.size > 1) {
+                            ExtraGraph(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(colorScheme.surface, MaterialTheme.shapes.medium),
+                                extra = chunk[1]
+                            )
+                        } else {
+                            Box(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -585,9 +587,12 @@ private fun LazyListScope.extras(snapshot: DataPlanSnapshot) {
     }
 }
 
-private fun LazyListScope.usageInsights(uiState: DataPlansUiState) {
+private fun LazyListScope.usageInsights(
+    uiState: DataPlansUiState,
+    horizontalPadding: Dp = 0.dp,
+) {
     item(key = "usage") {
-        Column(Modifier.animateItem()) {
+        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.usage))
             Row(
                 modifier = Modifier.height(IntrinsicSize.Max),
@@ -596,8 +601,7 @@ private fun LazyListScope.usageInsights(uiState: DataPlansUiState) {
                 val dataSafety = uiState.dataSafety
                 MiniCard(
                     state = dataSafety,
-                    baseColor = colorScheme.surface,
-                    icon = painterResource(R.drawable.shield),
+                    icon = R.drawable.shield,
                     title = stringResource(R.string.safety),
                     tooltipText = stringResource(R.string.safety_tooltip),
                     description = AnnotatedString(
@@ -611,16 +615,18 @@ private fun LazyListScope.usageInsights(uiState: DataPlansUiState) {
 
                 TrendCard(
                     trend = uiState.trend,
-                    baseColor = colorScheme.surface
                 )
             }
         }
     }
 }
 
-private fun LazyListScope.budgetInsights(uiState: DataPlansUiState) {
+private fun LazyListScope.budgetInsights(
+    uiState: DataPlansUiState,
+    horizontalPadding: Dp = 0.dp,
+) {
     item(key = "budget") {
-        Column(Modifier.animateItem()) {
+        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.budget))
             val metric = LocalSizeMetric.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -630,8 +636,7 @@ private fun LazyListScope.budgetInsights(uiState: DataPlansUiState) {
                 } }
                 MiniCard(
                     state = MiniCardState.NEUTRAL,
-                    baseColor = colorScheme.surface,
-                    icon = painterResource(R.drawable.today),
+                    icon = R.drawable.today,
                     title = stringResource(R.string.today),
                     description = buildAnnotatedString {
                         withStyle(style = SpanStyle(fontSize = 24.sp)) {
@@ -649,8 +654,7 @@ private fun LazyListScope.budgetInsights(uiState: DataPlansUiState) {
                 } }
                 MiniCard(
                     state = MiniCardState.NEUTRAL,
-                    baseColor = colorScheme.surface,
-                    icon = painterResource(R.drawable.calendar_month),
+                    icon = R.drawable.calendar_month,
                     title = stringResource(R.string.daily),
                     description = buildAnnotatedString {
                         withStyle(style = SpanStyle(fontSize = 24.sp)) {
@@ -666,18 +670,26 @@ private fun LazyListScope.budgetInsights(uiState: DataPlansUiState) {
     }
 }
 
-private fun LazyListScope.activity(days: List<ActivityDay>, plan: DataPlan) {
+private fun LazyListScope.activity(
+    days: List<ActivityDay>,
+    plan: DataPlan,
+    horizontalPadding: Dp = 0.dp,
+) {
     item(key = "daily_activity") {
         Column(Modifier.animateItem()) {
-            CategoryTitleText(stringResource(R.string.activity))
-            val metric = LocalSizeMetric.current
-            val font = remember { googleSans(weight = 700f) }
+            Box(Modifier.padding(horizontal = horizontalPadding)) {
+                CategoryTitleText(stringResource(R.string.activity))
+            }
             var selectedEpochDay by rememberSaveable(plan.hashedSubscriberID) {
                 mutableStateOf<Long?>(null)
+            }
+            var deselected by rememberSaveable(plan.hashedSubscriberID) {
+                mutableStateOf(false)
             }
 
             val lastEpochDay = days.lastOrNull()?.date?.toEpochDay()
             LaunchedEffect(days) {
+                if (deselected) return@LaunchedEffect
                 val selected = selectedEpochDay
                 if (selected == null || days.none { it.date.toEpochDay() == selected }) {
                     selectedEpochDay = lastEpochDay
@@ -686,60 +698,30 @@ private fun LazyListScope.activity(days: List<ActivityDay>, plan: DataPlan) {
 
             val selectedDay = days.firstOrNull { it.date.toEpochDay() == selectedEpochDay }
 
-            Column(Modifier.card(colorScheme.surface)) {
-                ActivityGraph(
-                    data = days,
-                    periodStart = plan.getStartDate().toLocalDate().takeIf {
-                        plan.configured && (!plan.manualActivation || plan.startDate != 0L)
-                    },
-                    selectedDate = selectedDay?.date,
-                    onSelectDate = { selectedEpochDay = it.toEpochDay() },
-                )
-
-                selectedDay?.let { day ->
-                    val date = remember(day.date) {
-                        day.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-                    }
-                    val usage = DataSize(day.usage).toString(metric = metric)
-                    Row(
-                        modifier = Modifier.padding(8.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                    ) {
-                        Text(
-                            modifier = Modifier
-                                .background(colorScheme.primary, MaterialTheme.shapes.small)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            text = date,
-                            fontFamily = font,
-                            color = colorScheme.onPrimary,
-                        )
-                        Text(
-                            modifier = Modifier
-                                .background(colorScheme.secondary, MaterialTheme.shapes.small)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            text = usage,
-                            fontFamily = font,
-                            color = colorScheme.onSecondary,
-                        )
-                    }
-                }
-            }
+            ActivityGraph(
+                data = days,
+                periodStart = plan.getStartDate().toLocalDate().takeIf {
+                    plan.configured && (!plan.manualActivation || plan.startDate != 0L)
+                },
+                selectedDate = selectedDay?.date,
+                onSelectDate = { date ->
+                    deselected = date == null
+                    selectedEpochDay = date?.toEpochDay()
+                },
+                contentPadding = PaddingValues(horizontal = horizontalPadding),
+            )
         }
     }
 }
 
-private fun LazyListScope.topApps(topAppsList: List<AppUsage>) {
+private fun LazyListScope.topApps(
+    topAppsList: List<AppUsage>,
+    horizontalPadding: Dp = 0.dp,
+) {
     item(key = "top_apps") {
-        Column(Modifier.animateItem()) {
+        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.top_apps))
-            Box(
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(colorScheme.surface)
-                    .padding(6.dp)
-            ) {
-                AppGraph(topAppsList)
-            }
+            AppGraph(topAppsList)
         }
     }
 }

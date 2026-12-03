@@ -1,6 +1,9 @@
 package com.leekleak.core.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialTheme.colorScheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -10,6 +13,7 @@ import androidx.core.view.WindowCompat
 
 val LocalSizeMetric = compositionLocalOf { false }
 val LocalSpeedMetric = compositionLocalOf { false }
+val LocalSpeedInBits = compositionLocalOf { false }
 val LocalBlurEnabled = compositionLocalOf { true }
 
 @Composable
@@ -17,6 +21,7 @@ fun AppTheme(
     theme: Theme = Theme.AutoMaterial,
     speedMetric: Boolean = true,
     sizeMetric: Boolean = false,
+    speedInBits: Boolean = false,
     blurEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -33,8 +38,13 @@ fun AppTheme(
     CompositionLocalProvider(
         LocalSpeedMetric provides speedMetric,
         LocalSizeMetric provides sizeMetric,
+        LocalSpeedInBits provides speedInBits,
         LocalBlurEnabled provides blurEnabled
     ) {
-        MaterialTheme(theme.getColors()) { content() }
+        MaterialTheme(theme.getColors()) {
+            CompositionLocalProvider(LocalContentColor provides contentColorFor(colorScheme.background)) {
+                content()
+            }
+        }
     }
 }

@@ -2,8 +2,11 @@ package com.leekleak.trafficlight.ui.plans
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -13,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -20,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.leekleak.core.R
 import com.leekleak.trafficlight.integrations.tasker.WeekendBonusPreset
 import com.leekleak.trafficlight.integrations.tasker.WeekendBonusPresets
-import com.leekleak.trafficlight.ui.settings.Preference
+import com.leekleak.core.ui.components.preference.Preference
 
 @Composable
 internal fun WeekendBonusPresetPreference(subscriber: String) {
@@ -42,9 +46,9 @@ internal fun WeekendBonusPresetPreference(subscriber: String) {
             description = stringResource(R.string.plan_weekend_bonus_preset_description),
             confirmLabel = stringResource(R.string.save),
             onDismiss = { showEditor = false },
-            onConfirm = {
-                preset = it
-                presets.save(subscriber, it)
+            onConfirm = { updatedPreset, _ ->
+                preset = updatedPreset
+                presets.save(subscriber, updatedPreset)
                 showEditor = false
             },
         )
@@ -58,18 +62,32 @@ internal fun WeekendBonusPresetDialog(
     description: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (WeekendBonusPreset) -> Unit,
+    chooseStartTime: Boolean = false,
+    onConfirm: (WeekendBonusPreset, Long?) -> Unit,
 ) {
     var megabytes by rememberSaveable { mutableStateOf(preset.megabytes.toString()) }
     var hours by rememberSaveable { mutableStateOf(preset.hours.toString()) }
+    var selectedStart by rememberSaveable { mutableStateOf<Long?>(null) }
     val amount = megabytes.toIntOrNull()?.takeIf { it > 0 }
     val duration = hours.toIntOrNull()?.takeIf { it > 0 }
+    val input = if (amount != null && duration != null) WeekendBonusPreset(amount, duration) else null
+    val start = selectedStart
+    val startExpired = start != null && input != null && input.activate(start, System.currentTimeMillis()) == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(description)
+                if (chooseStartTime) {
+                    PlanStartTime(selectedStart) { selectedStart = it }
+                    if (startExpired) {
+                        Text(stringResource(R.string.plan_bonus_start_expired), color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 OutlinedTextField(
                     value = megabytes,
                     onValueChange = { if (it.all(Char::isDigit)) megabytes = it },
@@ -88,10 +106,10 @@ internal fun WeekendBonusPresetDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = amount != null && duration != null,
+                enabled = input != null && !startExpired,
                 onClick = {
-                    if (amount != null && duration != null) {
-                        onConfirm(WeekendBonusPreset(amount, duration))
+                    if (input != null && (start == null || input.activate(start, System.currentTimeMillis()) != null)) {
+                        onConfirm(input, start)
                     }
                 },
             ) { Text(confirmLabel) }

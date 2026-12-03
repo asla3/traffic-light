@@ -4,15 +4,13 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.telephony.SubscriptionInfo
 import com.leekleak.shizukuintegration.ShizukuHelper
 import com.leekleak.trafficlight.BuildConfig
-import com.leekleak.trafficlight.database.AppPreferenceRepo
 import com.leekleak.trafficlight.model.DataPlanManager
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 class ShizukuServicesProviderImpl(
     private val dataPlanManager: DataPlanManager,
-    private val appPreferenceRepo: AppPreferenceRepo,
     private val scope: CoroutineScope,
 ): ShizukuServicesProvider {
 
@@ -29,7 +27,7 @@ class ShizukuServicesProviderImpl(
     private fun getSubscriberID(subscriptionId: Int): String? = shizukuHelper.getSubscriberID(subscriptionId)
 
     override suspend fun updateSimData() {
-        if (appPreferenceRepo.shizukuTracking.first() && shizukuRunning() && shizukuPermission() == PERMISSION_GRANTED) {
+        if (shizukuRunning() && shizukuPermission() == PERMISSION_GRANTED) {
             val infos = getSubscriptionInfos().sortedBy { it.simSlotIndex }
             val activeSubscriberIDs = infos.map { getSubscriberID(it.subscriptionId) }
             val plans = dataPlanManager.getPlans().map { plan ->
@@ -54,11 +52,21 @@ class ShizukuServicesProviderImpl(
     override fun shizukuPermission(): Int = shizukuHelper.shizukuPermission()
     override fun shizukuRequestPermission(): Unit = shizukuHelper.shizukuRequestPermission()
 
-    override fun enable() {
-        shizukuHelper.bind()
+    override fun enable(): Boolean {
+        return try {
+            shizukuHelper.bind()
+            true
+        } catch (e: RuntimeException) {
+            Timber.e(e, "Failure binding to shizuku")
+            false
+        }
     }
 
     override fun disable() {
-        shizukuHelper.unbind()
+        try {
+            shizukuHelper.unbind()
+        } catch (e: RuntimeException) {
+            Timber.e(e, "Failure unbinding from shizuku")
+        }
     }
 }

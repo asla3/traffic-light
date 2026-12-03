@@ -25,11 +25,25 @@ import kotlinx.coroutines.launch
 import org.koin.core.annotation.InjectedParam
 import timber.log.Timber
 
+enum class PendingNotificationSetting {
+    Foreground,
+    Live,
+    Budget,
+    Safety,
+}
+
+data class PlanConfigDialogs(
+    val reset: Boolean = false,
+    val appPicker: Boolean = false,
+    val addExtra: Boolean = false,
+    val pendingNotification: PendingNotificationSetting? = null,
+)
+
 class DataPlanConfigVM (
-    val appManager: AppManager,
-    val dataPlanManager: DataPlanManager,
-    val appPreferenceRepo: AppPreferenceRepo,
-    val shizukuServicesProvider: ShizukuServicesProvider,
+    private val appManager: AppManager,
+    private val dataPlanManager: DataPlanManager,
+    private val appPreferenceRepo: AppPreferenceRepo,
+    private val shizukuServicesProvider: ShizukuServicesProvider,
     permissionManager: PermissionManager,
     @InjectedParam initialPlan: DataPlan,
 ): ViewModel() {
@@ -38,6 +52,9 @@ class DataPlanConfigVM (
 
     val showForegroundNotificationWarning: StateFlow<Boolean>
         field = MutableStateFlow(false)
+
+    val planDialogs: StateFlow<PlanConfigDialogs>
+        field = MutableStateFlow(PlanConfigDialogs())
 
     private val savedParams = initialPlan.estimationParams
     private val estimationBaseline = MutableStateFlow(savedParams)
@@ -104,7 +121,7 @@ class DataPlanConfigVM (
         }
     }
 
-    fun delete() {
+    fun resetPlan() {
         viewModelScope.launch(Dispatchers.IO) {
             dataPlanManager.deletePlan(newPlan.value.hashedSubscriberID)
             shizukuServicesProvider.updateSimData()
@@ -163,6 +180,37 @@ class DataPlanConfigVM (
 
     fun hideForegroundNotificationWarning() {
         showForegroundNotificationWarning.update { false }
+    }
+
+    fun setShowResetDialog(show: Boolean) {
+        planDialogs.update { it.copy(reset = show) }
+    }
+
+    fun setShowAppPicker(show: Boolean) {
+        planDialogs.update { it.copy(appPicker = show) }
+    }
+
+    fun setShowAddExtraDialog(show: Boolean) {
+        planDialogs.update { it.copy(addExtra = show) }
+    }
+
+    fun onNotificationToggleRequested(setting: PendingNotificationSetting) {
+        planDialogs.update { it.copy(pendingNotification = setting) }
+    }
+
+    fun clearPendingNotification() {
+        planDialogs.update { it.copy(pendingNotification = null) }
+    }
+
+    fun onNotificationPermissionGranted() {
+        val pending = planDialogs.value.pendingNotification ?: return
+        planDialogs.update { it.copy(pendingNotification = null) }
+        when (pending) {
+            PendingNotificationSetting.Foreground -> onForegroundNotificationValueChanged(true)
+            PendingNotificationSetting.Live -> onLiveNotificationValueChanged(true)
+            PendingNotificationSetting.Budget -> onBudgetNotificationValueChanged(true)
+            PendingNotificationSetting.Safety -> onSafetyNotificationValueChanged(true)
+        }
     }
 }
 

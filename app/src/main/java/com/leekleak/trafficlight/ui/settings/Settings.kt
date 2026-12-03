@@ -10,84 +10,79 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leekleak.core.R
 import com.leekleak.core.ui.components.BackAction
+import com.leekleak.core.ui.components.CategoryTitleSmallText
 import com.leekleak.core.ui.components.HazeScaffold
+import com.leekleak.core.ui.components.preference.DialogItemSelectPreference
+import com.leekleak.core.ui.components.preference.NavigatePreference
+import com.leekleak.core.ui.components.preference.SwitchPreference
 import com.leekleak.core.ui.navigation.Navigator
+import com.leekleak.core.ui.theme.Theme
 import com.leekleak.core.ui.theme.card
 import com.leekleak.core.ui.theme.googleSans
-import com.leekleak.core.util.CategoryTitleSmallText
-import com.leekleak.core.util.SlideAnimatedVisibility
 import com.leekleak.core.util.openLink
 import com.leekleak.trafficlight.BuildConfig
-import com.leekleak.trafficlight.database.AppPreferenceRepo
-import com.leekleak.trafficlight.model.PermissionManager
 import com.leekleak.trafficlight.ui.navigation.LibraryLicenseScreen
-import kotlinx.coroutines.launch
 
 @Composable
 fun Settings(
     navigator: Navigator,
-    appPreferenceRepo: AppPreferenceRepo,
-    permissionManager: PermissionManager,
+    uiState: SettingsUiState,
+    setTheme: (Theme) -> Unit,
+    setBlur: (Boolean) -> Unit,
+    setSpeedMetric: (Boolean) -> Unit,
+    setSizeMetric: (Boolean) -> Unit,
 ) {
     HazeScaffold(
         title = stringResource(R.string.settings),
         verticalArrangement = Arrangement.Top,
         backAction = BackAction.Normal(navigator),
     ) {
-        BackgroundPermissionPrompt(permissionManager)
-        if (BuildConfig.SHIZUKU) {
-            ShizukuSettings(
-                appPreferenceRepo = appPreferenceRepo,
-                permissionManager = permissionManager,
-            )
-        }
-        BasesSettings(appPreferenceRepo)
-        InterfaceSettings(appPreferenceRepo)
-        AboutSettings(navigator, appPreferenceRepo)
+        BasesSettings(uiState, setSpeedMetric, setSizeMetric)
+        InterfaceSettings(uiState, setTheme, setBlur)
+        AboutSettings(navigator)
     }
 }
 
 @Composable
-private fun AboutSettings(navigator: Navigator, appPreferenceRepo: AppPreferenceRepo) {
+private fun AboutSettings(navigator: Navigator) {
     val activity = LocalActivity.current
 
-    CategoryTitleSmallText(stringResource(R.string.about))
+    CategoryTitleSmallText(stringResource(R.string.other))
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    NavigatePreference(
+        title = stringResource(R.string.donate),
+        icon = R.drawable.donate,
+        onClick = { openLink(activity, "https://github.com/sponsors/leekleak") },
+        showControl = false
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         NavigatePreference(
             modifier = Modifier.weight(1f),
-            title = stringResource(R.string.donate),
-            icon = R.drawable.donate,
-            onClick = { openLink(activity, "https://github.com/sponsors/leekleak") },
+            title = stringResource(R.string.github),
+            icon = R.drawable.github,
+            onClick = { openLink(activity, "https://github.com/leekleak/traffic-light") },
             showControl = false
         )
-        NavigatePreferenceIcon(
-            icon = painterResource(R.drawable.github),
-            contentDescription = stringResource(R.string.github),
-            onClick = { openLink(activity, "https://github.com/leekleak/traffic-light") },
-        )
-        NavigatePreferenceIcon(
-            icon = painterResource(R.drawable.gavel),
-            contentDescription = stringResource(R.string.licenses),
+        NavigatePreference(
+            modifier = Modifier.weight(1f),
+            title = stringResource(R.string.licenses),
+            icon = R.drawable.gavel,
             onClick = { navigator.goTo(LibraryLicenseScreen) },
+            showControl = false
         )
     }
 
@@ -104,12 +99,12 @@ private fun AboutSettings(navigator: Navigator, appPreferenceRepo: AppPreference
 }
 
 @Composable
-private fun InterfaceSettings(appPreferenceRepo: AppPreferenceRepo) {
-    val scope = rememberCoroutineScope()
-
+private fun InterfaceSettings(
+    uiState: SettingsUiState,
+    setTheme: (Theme) -> Unit,
+    setBlur: (Boolean) -> Unit,
+) {
     CategoryTitleSmallText(stringResource(R.string.ui))
-    val theme by appPreferenceRepo.theme.collectAsState()
-    val blur by appPreferenceRepo.blur.collectAsState(true)
     val scroll = rememberScrollState(0)
 
     val spacing = 8.dp
@@ -119,12 +114,12 @@ private fun InterfaceSettings(appPreferenceRepo: AppPreferenceRepo) {
 
     LaunchedEffect(panelWidth) {
         if (panelWidth == 0) return@LaunchedEffect
-        scroll.scrollTo(if (theme.isMaterial) 0 else panelWidth + spacingPx)
+        scroll.scrollTo(if (uiState.theme.isMaterial) 0 else panelWidth + spacingPx)
         aligned = true
     }
     Row(
         modifier = Modifier
-            .padding(vertical = 4.dp)
+            .padding(vertical = 2.dp)
             .fillMaxWidth()
             .card()
             .horizontalScroll(scroll)
@@ -132,83 +127,48 @@ private fun InterfaceSettings(appPreferenceRepo: AppPreferenceRepo) {
         horizontalArrangement = Arrangement.spacedBy(spacing)
     ) {
         ThemePreferenceContainer(
-            currentTheme = theme,
+            currentTheme = uiState.theme,
             material = true,
             modifier = Modifier.onSizeChanged { panelWidth = it.width },
-        ) { scope.launch { appPreferenceRepo.setTheme(it) } }
-        ThemePreferenceContainer(theme, false) { scope.launch { appPreferenceRepo.setTheme(it) } }
+            onThemeChanged = setTheme,
+        )
+        ThemePreferenceContainer(uiState.theme, false, onThemeChanged = setTheme)
     }
     SwitchPreference(
         title = stringResource(R.string.blur_effects),
         icon = R.drawable.blur_on,
-        value = blur,
-        onValueChanged = { scope.launch { appPreferenceRepo.setBlur(it) } },
+        value = uiState.blur,
+        onValueChanged = setBlur,
     )
 }
 
 @Composable
-private fun BasesSettings(appPreferenceRepo: AppPreferenceRepo) {
-    val scope = rememberCoroutineScope()
-
+private fun BasesSettings(
+    uiState: SettingsUiState,
+    setSpeedMetric: (Boolean) -> Unit,
+    setSizeMetric: (Boolean) -> Unit,
+) {
     CategoryTitleSmallText(stringResource(R.string.sizes))
-    val speedMetric by appPreferenceRepo.speedMetric.collectAsState(false)
-    val sizeMetric by appPreferenceRepo.sizeMetric.collectAsState(false)
     val values = listOf(
         true to stringResource(R.string.base_1000),
         false to stringResource(R.string.base_1024)
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         DialogItemSelectPreference(
             modifier = Modifier.weight(1f),
             title = stringResource(R.string.speed_unit),
             icon = R.drawable.network_check,
-            value = speedMetric,
+            value = uiState.speedMetric,
             values = values,
-            onValueChanged = { scope.launch { appPreferenceRepo.setSpeedMetric(it) } },
+            onValueChanged = setSpeedMetric,
         )
         DialogItemSelectPreference(
             modifier = Modifier.weight(1f),
             title = stringResource(R.string.size_unit),
             icon = R.drawable.database,
-            value = sizeMetric,
+            value = uiState.sizeMetric,
             values = values,
-            onValueChanged = { scope.launch { appPreferenceRepo.setSizeMetric(it) } },
-        )
-    }
-}
-
-@Composable
-private fun ShizukuSettings(
-    appPreferenceRepo: AppPreferenceRepo,
-    permissionManager: PermissionManager,
-) {
-    CategoryTitleSmallText(stringResource(R.string.data_plans))
-    val shizukuTracking by appPreferenceRepo.shizukuTracking.collectAsState(false)
-    val shizukuPermission by permissionManager.shizukuPermission.collectAsState()
-    val shizukuRunning by permissionManager.shizukuRunning.collectAsState()
-    SwitchPreference(
-        title = stringResource(R.string.multi_sim_tracking),
-        summary = if (shizukuRunning) stringResource(R.string.shizuku_required) else stringResource(
-            R.string.shizuku_not_running
-        ),
-        icon = R.drawable.version,
-        value = shizukuTracking && shizukuPermission,
-        enabled = shizukuRunning,
-        onValueChanged = permissionManager::setShizukuTracking,
-    )
-}
-
-@Composable
-private fun BackgroundPermissionPrompt(permissionManager: PermissionManager) {
-    val activity = LocalActivity.current
-    val backgroundPermission by permissionManager.backgroundPermission.collectAsStateWithLifecycle()
-    SlideAnimatedVisibility(!backgroundPermission) {
-        CategoryTitleSmallText(stringResource(R.string.missing_permissions))
-        PermissionCard(
-            title = stringResource(R.string.battery_optimization),
-            description = stringResource(R.string.battery_optimization_description),
-            icon = painterResource(R.drawable.battery),
-            onClick = { permissionManager.askBackgroundPermission(activity) }
+            onValueChanged = setSizeMetric,
         )
     }
 }

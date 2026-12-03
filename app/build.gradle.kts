@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room3)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.aboutLibraries)
     alias(libs.plugins.koin)
 }
@@ -97,11 +98,28 @@ android {
     ndkVersion = "30.0.16248370" // Match with version in iperfIntegration
 }
 
+androidComponents {
+    beforeVariants { variant ->
+        val isProfileVariant = variant.buildType?.startsWith("benchmark") == true ||
+            variant.buildType?.startsWith("nonMinified") == true
+        // only full flavor is used for baseline profiles
+        if (isProfileVariant && variant.flavorName != "full") {
+            variant.enable = false
+        }
+    }
+}
+
 aboutLibraries {
     library {
         duplicationMode = DuplicateMode.MERGE
         duplicationRule = DuplicateRule.GROUP
     }
+}
+
+baselineProfile {
+    // Baseline generated for full flavor, but should be good for others too.
+    mergeIntoMain = true
+    saveInSrc = true
 }
 
 
@@ -134,6 +152,8 @@ dependencies {
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
 
+    implementation(libs.androidx.appstate.transform)
+
     implementation(libs.timber)
 
     implementation(libs.coil.compose)
@@ -159,19 +179,24 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
-    "playImplementation"(project(":playIntegration"))
+
+    "playImplementation"(libs.review)
+    "playImplementation"(libs.review.ktx)
+    "playImplementation"(project(":iperfIntegration"))
 
     "fullImplementation"(project(":shizukuIntegration"))
-
     "fullImplementation"(project(":iperfIntegration"))
-    "playImplementation"(project(":iperfIntegration"))
 
     implementation(libs.aboutlibraries.core)
     implementation(libs.aboutlibraries.compose.core)
+
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }
