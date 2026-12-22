@@ -1,0 +1,104 @@
+name: Sync Traffic Light and build APK
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fork-sync.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: traffic-light-sync
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'asla3/traffic-light' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    outputs:
+      merge: ${{ steps.prepare.outputs.merge }}
+      base: ${{ steps.prepare.outputs.base }}
+      upstream: ${{ steps.prepare.outputs.upstream }}
+      tree: ${{ steps.prepare.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: manual-data-plans
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        name: Check upstream and stage clean merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git fetch --no-tags https://github.com/leekleak/traffic-light.git refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          base=$(git rev-parse HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+              count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=traffic-light-full-$(git rev-parse 'HEAD^{tree}')" --jq '[.artifacts[] | select(.expired == false)] | length')
+              if [[ "$count" -gt 0 ]]; then exit 0; fi
+            fi
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            if ! git merge --no-ff --no-commit "$upstream"; then
+              echo '::error::Upstream merge failed. Custom branch unchanged.'
+              git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "merge=yes" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          echo "build=yes" >> "$GITHUB_OUTPUT"
+      - if: steps.prepare.outputs.build == 'yes'
+        run: git submodule update --init --recursive
+      - uses: actions/setup-java@v6
+        if: steps.prepare.outputs.build == 'yes'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        if: steps.prepare.outputs.build == 'yes'
+        with:
+          packages: "platform-tools platforms;android-37.2 build-tools;35.0.0 ndk;30.0.16248370"
+      - name: Test and compile Full debug
+        if: steps.prepare.outputs.build == 'yes'
+        run: bash gradlew --no-daemon :app:testFullDebugUnitTest :app:assembleFullDebug --stacktrace
+      - uses: actions/upload-artifact@v7
+        if: steps.prepare.outputs.build == 'yes'
+        with:
+          name: traffic-light-full-${{ steps.prepare.outputs.tree }}
+          path: app/build/outputs/apk/full/debug/*.apk
+          if-no-files-found: error
+          retention-days: 90
+  update:
+    needs: build
+    if: needs.build.outputs.merge == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: manual-data-plans
+          fetch-depth: 0
+      - name: Push only the tested merge
+        env:
+          BASE: ${{ needs.build.outputs.base }}
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+          TREE: ${{ needs.build.outputs.tree }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git fetch --no-tags https://github.com/leekleak/traffic-light.git refs/heads/main
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-ff -m "Merge upstream Traffic Light $UPSTREAM" "$UPSTREAM"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          git push origin HEAD:refs/heads/manual-data-plans
