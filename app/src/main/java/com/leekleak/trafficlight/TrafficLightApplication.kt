@@ -17,6 +17,7 @@ import com.leekleak.trafficlight.services.notifications.PlanNotification
 import com.leekleak.trafficlight.services.notifications.SpeedNotification
 import com.leekleak.trafficlight.services.notifications.WarningNotificationHelper
 import com.leekleak.trafficlight.services.notifications.notificationModule
+import com.leekleak.trafficlight.services.overlay.overlayModule
 import com.leekleak.trafficlight.ui.navigation.navigationModule
 import com.leekleak.trafficlight.ui.viewModelModule
 import com.leekleak.trafficlight.widget.startAlarmManager
@@ -49,7 +50,7 @@ class TrafficLightApplication : Application() {
             )
         }
 
-        startKoin {
+        val app = startKoin {
             androidContext(this@TrafficLightApplication)
             modules(
                 systemServiceModule,
@@ -58,10 +59,12 @@ class TrafficLightApplication : Application() {
                 viewModelModule,
                 navigationModule,
                 notificationModule,
+                overlayModule,
                 integrationsModule
             )
         }
         startAlarmManager(this)
+        com.leekleak.trafficlight.services.notifications.PackageAlerts.observe(this, app.koin.get(), app.koin.get())
     }
 
     private fun createNotificationChannel() {

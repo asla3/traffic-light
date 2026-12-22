@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,8 +51,9 @@ import com.leekleak.core.ui.theme.LocalBlurEnabled
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -84,7 +86,7 @@ fun HazeScaffold(
     showTitle: Boolean = true,
     applyPadding: Boolean = scrollState != null,
     extraPadding: PaddingValues = PaddingValues(),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     backAction: BackAction,
     actions: @Composable RowScope.() -> Unit = {},
@@ -134,6 +136,7 @@ fun HazeScaffold(
             exit = slideOut { IntOffset(x = 0, y = -it.height) },
         ) {
             val blurEnabled = LocalBlurEnabled.current
+            val surface = colorScheme.surface
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,8 +145,12 @@ fun HazeScaffold(
                             hazeState == null -> Modifier
                             blurEnabled -> Modifier.hazeBlur(
                                 input = HazeInput.Sources(hazeState),
-                                style = HazeMaterials.ultraThin().then {
-                                    progressive(HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f))
+                                style = remember(surface) {
+                                    HazeBlurStyle {
+                                        backgroundColor(surface)
+                                        progressive(HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f))
+                                        colorEffects(listOf(HazeColorEffect.tint(surface)))
+                                    }
                                 }
                             )
                             else -> Modifier.background(colorScheme.surface)
@@ -159,7 +166,9 @@ fun HazeScaffold(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.height(TOP_BAR_HEIGHT),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(TOP_BAR_HEIGHT),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (backAction is BackAction.Normal) {
@@ -175,12 +184,12 @@ fun HazeScaffold(
                                 modifier = Modifier.padding(8.dp),
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 text = title
                             )
                         }
                     }
-                    Spacer(Modifier.weight(1f))
                     actions()
                 }
             }

@@ -107,12 +107,8 @@ data class DataPlan(
         if (decrypted == NULL_SUBSCRIBER) null else decrypted
     }
 
-    fun getRemainingDuration(): Duration {
-        if (manualActivation && startDate == 0L) return Duration.ZERO
-        val now = LocalDateTime.now()
-        val startDate = getStartDate(true)
-        return Duration.between(now, startDate)
-    }
+    fun getRemainingDuration(now: LocalDateTime = LocalDateTime.now()): Duration =
+        if (manualActivation && startDate == 0L) Duration.ZERO else Duration.between(now, getStartDate(next = true, at = now))
 
     fun resetString(context: Context): String {
         if (manualActivation && startDate == 0L) return context.getString(R.string.plan_waiting_activation)
@@ -157,57 +153,52 @@ data class DataPlan(
         return if (endedAt > startDate) minOf(scheduledExpiry, endedAt) else scheduledExpiry
     }
 
-    fun getStartDate(next: Boolean = false): LocalDateTime {
+    fun getStartDate(next: Boolean = false, at: LocalDateTime = LocalDateTime.now()): LocalDateTime {
         if (manualActivation) return fromTimestamp(if (next && startDate != 0L) manualExpiry() else startDate)
-        val now = LocalDateTime.now()
-        val startDateTime = fromTimestamp(startDate)
+        val index = periodIndexAt(at)
+        return periodBoundary(if (next) index + 1 else index)
+    }
+
+    private fun calculateNextReset(from: Long): Long =
+        periodBoundary(periodIndexAt(fromTimestamp(from)) + 1).toTimestamp()
+
+    private fun periodBoundary(index: Long): LocalDateTime {
+        val anchor = fromTimestamp(startDate)
         return when (interval) {
-            TimeInterval.MONTH -> {
-                val monthsBetween = ChronoUnit.MONTHS.between(startDateTime, now)
-                var currentPeriodStart = startDateTime.plusMonths(monthsBetween)
-                if (currentPeriodStart > now) {
-                    currentPeriodStart = currentPeriodStart.minusMonths(1)
-                }
-                if (next) currentPeriodStart.plusMonths(1) else currentPeriodStart
-            }
-            TimeInterval.DAY -> {
-                val daysBetween = ChronoUnit.DAYS.between(startDateTime, now)
-                val periodsBetween = daysBetween / intervalMultiplier
-                var currentPeriodStart = startDateTime.plusDays(periodsBetween * intervalMultiplier)
-                if (currentPeriodStart > now) {
-                    currentPeriodStart = currentPeriodStart.minusDays(intervalMultiplier.toLong())
-                }
-                if (next) currentPeriodStart.plusDays(intervalMultiplier.toLong()) else currentPeriodStart
-            }
+            TimeInterval.MONTH -> anchor.plusMonths(index)
+            TimeInterval.DAY -> anchor.plusDays(index * intervalMultiplier)
         }
     }
 
-    private fun calculateNextReset(from: Long): Long {
-        val date = fromTimestamp(from)
-        return when (interval) {
-            TimeInterval.MONTH -> date.plusMonths(1).toTimestamp()
-            TimeInterval.DAY -> date.plusDays(intervalMultiplier.toLong()).toTimestamp()
+    private fun periodIndexAt(at: LocalDateTime): Long {
+        val anchor = fromTimestamp(startDate)
+        var index = when (interval) {
+            TimeInterval.MONTH -> ChronoUnit.MONTHS.between(anchor, at)
+            TimeInterval.DAY -> ChronoUnit.DAYS.between(anchor, at) / intervalMultiplier
         }
+        while (periodBoundary(index) > at) index--
+        while (periodBoundary(index + 1) <= at) index++
+        return index
     }
 
-    suspend fun updateUsage(networkUsageManager: NetworkUsageManager): DataPlan = withContext(Dispatchers.Default) {
-        computeUpdatedPlan(networkUsageManager)
+    suspend fun updateUsage(networkUsageManager: NetworkUsageManager, at: LocalDateTime): DataPlan = withContext(Dispatchers.Default) {
+        computeUpdatedPlan(networkUsageManager, at)
     }
 
-    suspend fun updateUsageAndSnapshot(networkUsageManager: NetworkUsageManager): Pair<DataPlan, DataPlanSnapshot> {
-        val updatedPlan = updateUsage(networkUsageManager)
-        return updatedPlan to updatedPlan.buildSnapshot(networkUsageManager)
+    suspend fun updateUsageAndSnapshot(networkUsageManager: NetworkUsageManager, at: LocalDateTime): Pair<DataPlan, DataPlanSnapshot> {
+        val updatedPlan = updateUsage(networkUsageManager, at)
+        return updatedPlan to updatedPlan.buildSnapshot(networkUsageManager, at)
     }
 
-    suspend fun getUsageSnapshot(networkUsageManager: NetworkUsageManager): DataPlanSnapshot =
-        updateUsageAndSnapshot(networkUsageManager).second
+    suspend fun getUsageSnapshot(networkUsageManager: NetworkUsageManager, at: LocalDateTime): DataPlanSnapshot =
+        updateUsageAndSnapshot(networkUsageManager, at).second
 
-    private suspend fun computeUpdatedPlan(networkUsageManager: NetworkUsageManager): DataPlan {
+    private suspend fun computeUpdatedPlan(networkUsageManager: NetworkUsageManager, at: LocalDateTime): DataPlan {
         var plan = this
-        val now = LocalDateTime.now().toTimestamp()
+        val now = at.toTimestamp()
 
-        val currentStart = if (manualActivation) startDate else getStartDate(false).toTimestamp()
-        val currentEnd = getStartDate(true).toTimestamp().takeUnless {
+        val currentStart = if (manualActivation) startDate else getStartDate(false, at).toTimestamp()
+        val currentEnd = getStartDate(true, at).toTimestamp().takeUnless {
             manualActivation && startDate == 0L
         } ?: 0L
         if (manualActivation) {
@@ -235,7 +226,7 @@ data class DataPlan(
 
         var bestEnd = plan.lastUpdateStamp
         networkUsageManager.queryDetails(
-            DataType.Mobile.queryIndex!!, plan.decryptedID, plan.lastUpdateStamp, now
+            DataType.Mobile.queryIndices.single(), plan.decryptedID, plan.lastUpdateStamp, now
         ).use { usageBuckets ->
             while (usageBuckets.hasNextBucket()) {
                 val bucket = NetworkStats.Bucket()
@@ -288,7 +279,7 @@ data class DataPlan(
         }
 
         var plan = this
-        for ((from, to) in stamps.sorted().zipWithNext()) {
+        for ([from, to] in stamps.sorted().zipWithNext()) {
             plan = plan.processInterval(networkUsageManager, from, to)
         }
         return plan
@@ -304,9 +295,8 @@ data class DataPlan(
         }
     )
 
-    private suspend fun buildSnapshot(networkUsageManager: NetworkUsageManager): DataPlanSnapshot {
-        val now = LocalDateTime.now().toTimestamp()
-        val tomorrow = LocalDate.now().plusDays(1).atStartOfDay().toTimestamp()
+    private suspend fun buildSnapshot(networkUsageManager: NetworkUsageManager, at: LocalDateTime): DataPlanSnapshot {
+        val now = at.toTimestamp()
         if (manualActivation || extras.any { it.weekendBonus }) {
             val preview = if (now > lastUpdateStamp && lastUpdateStamp != 0L) {
                 processUsageRange(networkUsageManager, lastUpdateStamp, now)
@@ -316,34 +306,37 @@ data class DataPlan(
             return DataPlanSnapshot(preview.mainDataUsed, mainDataSizeUnit, preview.extras, now)
         }
 
-        var mainUsed = mainDataUsed
-        val snapshotExtras = extras.toMutableList()
-
-        if (now > lastUpdateStamp) {
-            val volatileUsage = getFilteredUsage(networkUsageManager, lastUpdateStamp, tomorrow, decryptedID)
-
-            var usageToDistribute = volatileUsage
-
-            val activeIndices = snapshotExtras.indices.filter { idx ->
-                val extra = snapshotExtras[idx]
-                extra.startStamp <= lastUpdateStamp && extra.expiryStamp >= now
-            }.sortedBy { snapshotExtras[it].expiryStamp }
-
-            for (idx in activeIndices) {
-                val extra = snapshotExtras[idx]
-                val used = min(extra.dataRemaining, usageToDistribute)
-                usageToDistribute -= used
-                snapshotExtras[idx] = extra.copy(dataUsed = extra.dataUsed + used)
-            }
-            mainUsed += usageToDistribute
-        }
+        val current = distributeUsage(getVolatileUsage(networkUsageManager, at), lastUpdateStamp, now)
 
         return DataPlanSnapshot(
-            mainDataUsed = mainUsed,
+            mainDataUsed = current.mainDataUsed,
             mainDataSizeUnit = mainDataSizeUnit,
-            extras = snapshotExtras,
+            extras = current.extras,
             computedAt = now
         )
+    }
+
+    /**
+     * Undoes what a snapshot adds, so that the next snapshot shows exactly the usage this plan has now.
+     *
+     * Everything is taken from the first extra with room left (or the main plan), even if that makes its
+     * usage negative, because that is where the snapshot will put all of it back.
+     */
+    suspend fun withoutVolatileUsage(networkUsageManager: NetworkUsageManager, at: LocalDateTime): DataPlan {
+        val usage = getVolatileUsage(networkUsageManager, at)
+        val receiver = activeExtraIndices(lastUpdateStamp, at.toTimestamp()).firstOrNull { extras[it].dataRemaining > 0L }
+            ?: return copy(mainDataUsed = mainDataUsed - usage)
+        return copy(
+            extras = extras.mapIndexed { idx, extra ->
+                if (idx == receiver) extra.copy(dataUsed = extra.dataUsed - usage) else extra
+            }
+        )
+    }
+
+    private suspend fun getVolatileUsage(networkUsageManager: NetworkUsageManager, at: LocalDateTime): Long {
+        if (at.toTimestamp() <= lastUpdateStamp) return 0L
+        val tomorrow = at.toLocalDate().plusDays(1).toTimestamp()
+        return getFilteredUsage(networkUsageManager, lastUpdateStamp, tomorrow, decryptedID)
     }
 
     private suspend fun processInterval(networkUsageManager: NetworkUsageManager, start: Long, end: Long): DataPlan {
@@ -387,14 +380,7 @@ data class DataPlan(
         var usageToDistribute = usage
 
         val updatedExtras = extras.toMutableList()
-        val activeIndices = updatedExtras.indices.filter { idx ->
-            val extra = updatedExtras[idx]
-            extra.startStamp <= start && extra.expiryStamp >= end &&
-                (!extra.expired || !manualActivation)
-        }.sortedWith(compareByDescending<Int> { updatedExtras[it].weekendBonus }
-            .thenBy { updatedExtras[it].expiryStamp })
-
-        for (idx in activeIndices) {
+        for (idx in activeExtraIndices(start, end)) {
             val extra = updatedExtras[idx]
             val used = min(extra.dataRemaining, usageToDistribute)
             usageToDistribute -= used
@@ -406,6 +392,10 @@ data class DataPlan(
         )
     }
 
+    private fun activeExtraIndices(start: Long, end: Long): List<Int> =
+        extras.indices
+            .filter { extras[it].startStamp <= start && extras[it].expiryStamp >= end }
+            .sortedWith(compareByDescending<Int> { extras[it].weekendBonus }.thenBy { extras[it].expiryStamp })
     private suspend fun getChargeableUsage(
         networkUsageManager: NetworkUsageManager, start: Long, end: Long,
     ): Long {

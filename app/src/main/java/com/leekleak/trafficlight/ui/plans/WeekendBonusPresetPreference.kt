@@ -112,7 +112,10 @@ internal fun WeekendBonusPresetDialog(
                         onConfirm(input, start)
                     }
                 },
-            ) { Text(confirmLabel) }
+            ) {
+                Text(if (chooseStartTime && start != null && start > System.currentTimeMillis())
+                    stringResource(R.string.schedule_bonus) else confirmLabel)
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

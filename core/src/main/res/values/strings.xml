@@ -14,6 +14,7 @@
     <string name="battery_optimization_description">Ensure system doesn\'t stop service</string>
     <string name="usage_statistics">Usage Permission</string>
     <string name="usage_statistics_description">Required for long-term data usage tracking.</string>
+    <string name="step_of">%1$d of %2$d</string>
     <string name="notification">Notification</string>
     <string name="screen_off_update">Update when screen is off</string>
     <string name="screen_off_update_description">Allows tracking usage on the AOD, but impacts battery.</string>
@@ -65,9 +66,11 @@
     <string name="no_apps">No apps</string>
     <string name="no_usage_detected">No usage detected</string>
     <string name="day">Day</string>
+    <string name="date">Date</string>
     <string name="time">Time</string>
     <string name="length">Length</string>
-    <string name="days">days</string>
+    <string name="days">Days</string>
+    <string name="n_days">days</string>
     <string name="add_widget">Add widget</string>
     <string name="configured_plans">Configured plans</string>
     <string name="data_plan_widget_description">Track your data plans on your home screen</string>
@@ -82,6 +85,7 @@
     <string name="mobile_data">Mobile data</string>
     <string name="notification_channels">Notification Channel Settings</string>
     <string name="go_back">Go back</string>
+    <string name="go_forward">Go forward</string>
     <string name="disconnected">Disconnected</string>
     <string name="overview">Overview</string>
     <string name="tools">Tools</string>
@@ -102,8 +106,10 @@
     <string name="upload">Upload</string>
     <string name="download">Download</string>
     <string name="bidirectional">Bidirectional</string>
-    <string name="app_list">App list</string>
-    <string name="hour_list">Hour list</string>
+    <string name="graph">Graph</string>
+    <string name="day_graph">Day graph</string>
+    <string name="hour_graph">Hour graph</string>
+    <string name="hours">Hours</string>
     <string name="nothing_to_show_for_filter">Nothing to show for the selected filter</string>
     <string name="quick_filter">Quick filter</string>
     <string name="persist">Persist</string>
@@ -158,6 +164,7 @@
     <string name="rollover_description">Add unused data to an extra at the end of the period.</string>
     <string name="amount">Amount</string>
     <string name="expiry">Expiry</string>
+    <string name="expires_on">Expires on:\n%1$s</string>
     <string name="start">Start</string>
     <string name="invalid_extra_amount">Amount must be greater than zero</string>
     <string name="invalid_extra_usage">Usage must not exceed the amount</string>
@@ -232,10 +239,19 @@
     <string name="block_sizes" translatable="false">Block Sizes</string>
     <string name="version">Version</string>
     <string name="socket_id">Socket ID: %1$d</string>
-    <string name="cpu_usage" translatable="false">%1$s%% (User: %2$s%%, Sys: %3$s%%)</string>
+    <string name="cpu_usage" translatable="false">%1$s%%</string>
     <string name="aggregate_stats">Aggregate stats</string>
     <string name="no_web_browser_installed">No web browser installed</string>
     <string name="overlay">Overlay</string>
+    <string name="reset_position">Reset position</string>
+    <string name="overlay_portrait_only">Only show in portrait</string>
+    <string name="overlay_spacing">Spacing</string>
+    <string name="overlay_size">Size</string>
+    <string name="overlay_size_small">Small</string>
+    <string name="overlay_size_medium">Medium</string>
+    <string name="overlay_size_big">Big</string>
+    <string name="overlay_slim_mode">Slim mode</string>
+    <string name="overlay_slim_mode_description">Reduce the width of the overlay</string>
     <string name="plan_manual_activation">Start manually</string>
     <string name="plan_manual_activation_description">The plan expires and waits for you to start the next package.</string>
     <string name="plan_pause_weekend_expiry">Pause expiry on weekends</string>
@@ -276,8 +292,27 @@
     <string name="plan_bonus_start">Start bonus</string>
     <string name="plan_bonus_remaining">%1$s of %2$s remaining</string>
     <string name="plan_bonus_starts_at">Starts %1$s</string>
-    <string name="plan_bonus_start_description">Use the start time your carrier gives you. The allowance and duration here apply to this bonus only.</string>
     <string name="plan_bonus_start_expired">The bonus would already have expired at that start time.</string>
     <string name="info">Info</string>
     <string name="live_speed_notification_warning">Live speed notification is only visible while the app is closed.</string>
+    <string name="months">Months</string>
+    <string name="weeks">Weeks</string>
+    <string name="foreground">Foreground</string>
+    <string name="all_states">All states</string>
+    <string name="all_networks">All networks</string>
+    <string name="custom_query">Custom query</string>
+    <string name="press_me">Press me!</string>
+    <string name="section_plan">Plan</string>
+    <string name="budget_left_today">Left today</string>
+    <string name="budget_over_by">%1$s over budget</string>
+    <string name="budget_used_of">%1$s used of %2$s</string>
+    <string name="budget_week">Last 7 days</string>
+    <string name="schedule_bonus">Schedule bonus</string>
+    <string name="add_bonus">Add bonus</string>
+    <string name="bonus_ended">Bonus ended</string>
+    <string name="package_now">Start now</string>
+    <string name="plan_line">%1$s · SIM %2$d</string>
+    <string name="plan_bonus_start_description">Choose a future date and time to schedule automatic tracking, or start now.</string>
+    <string name="expiry_alerts">Expiry alerts</string>
+    <string name="expiry_alerts_detail">Notify me when a manual package or bonus ends on this SIM.</string>
 </resources>

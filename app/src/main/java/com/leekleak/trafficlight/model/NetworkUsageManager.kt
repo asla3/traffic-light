@@ -2,36 +2,41 @@ package com.leekleak.trafficlight.model
 
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
-import com.leekleak.core.charts.model.ScrollableBarData
+import android.text.format.DateFormat
 import com.leekleak.core.util.fromTimestamp
 import com.leekleak.core.util.getName
-import com.leekleak.core.util.overlapRatio
+import com.leekleak.core.util.toHourString
 import com.leekleak.core.util.toTimestamp
+import com.leekleak.trafficlight.charts.model.BarValue
+import com.leekleak.trafficlight.charts.model.ScrollableBarMeta
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataDirection
 import com.leekleak.trafficlight.database.DataDirection.Bidirectional
 import com.leekleak.trafficlight.database.DataDirection.Download
 import com.leekleak.trafficlight.database.DataDirection.Upload
+import com.leekleak.trafficlight.database.DataState
 import com.leekleak.trafficlight.database.DataType
 import com.leekleak.trafficlight.database.DayUsage
-import com.leekleak.trafficlight.database.HourUsage
+import com.leekleak.trafficlight.database.DirectionSplit
+import com.leekleak.trafficlight.database.TimespanUsage
+import com.leekleak.trafficlight.database.UsageBreakdown
+import com.leekleak.trafficlight.database.UsageCell
 import com.leekleak.trafficlight.database.UsageQuery
 import com.leekleak.trafficlight.model.AppManager.Companion.allApp
 import com.leekleak.trafficlight.model.AppManager.Companion.otherUsersApp
 import com.leekleak.trafficlight.model.AppManager.Companion.specialUIDs
 import com.leekleak.trafficlight.model.AppManager.Companion.unknownApp
-import com.leekleak.trafficlight.ui.history.DateParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -52,6 +57,18 @@ data class UsageData(
     }
 }
 
+data class UsagePeriod(
+    val start: LocalDateTime,
+    val end: LocalDateTime,
+    val meta: ScrollableBarMeta,
+)
+
+fun List<UsagePeriod>.indexContaining(time: LocalDateTime): Int =
+    indexOfLast { it.start <= time }.coerceAtLeast(0)
+
+private val NetworkStats.Bucket.dataState: DataState
+    get() = if (state == NetworkStats.Bucket.STATE_FOREGROUND) DataState.Foreground else DataState.Background
+
 class NetworkUsageManager(
     private var networkStatsManager: NetworkStatsManager,
     private val appManager: AppManager,
@@ -62,28 +79,56 @@ class NetworkUsageManager(
         subscriberId: String? = null,
         endDate: LocalDate = startDate.plusDays(1),
         excludedApps: Set<Int> = emptySet(),
+    ): Long = totalUsage(query, startDate.toTimestamp(), endDate.toTimestamp(), subscriberId, excludedApps)
+
+    suspend fun totalUsage(
+        query: UsageQuery,
+        startStamp: Long,
+        endStamp: Long,
+        subscriberId: String? = null,
+        excludedApps: Set<Int> = emptySet(),
     ): Long {
-        val startStamp = startDate.toTimestamp()
-        val endStamp = endDate.toTimestamp()
-        return getNetworkDataForType(startStamp, endStamp, subscriberId, query.dataType).sumOf { usage ->
+        return getNetworkDataForType(startStamp, endStamp, subscriberId, query.dataType, query.dataState).sumOf { usage ->
             val uid = usage.uid
             when {
                 uid != null && uid in excludedApps -> 0L
-                uid == query.dataUID.uid || query.dataUID.uidQuery == null ->
-                    usage.forDirection(query.dataDirection)
+                query.matches(usage) -> usage.forDirection(query.dataDirection)
                 else -> 0L
             }
         }
     }
 
+    private fun UsageQuery.matches(usage: UsageData): Boolean =
+        dataUID.uidQuery == null || usage.uid == dataUID.uid
+
     suspend fun getNetworkDataForType(
         startStamp: Long,
         endStamp: Long,
         subscriberId: String?,
-        type: DataType
-    ): List<UsageData> = withContext(Dispatchers.IO) {
-        val queryIndex = type.queryIndex ?: return@withContext listOf()
+        type: DataType,
+        state: DataState = DataState.All,
+    ): List<UsageData> = coroutineScope {
+        type.queryIndices
+            .map { async { getNetworkDataForIndex(startStamp, endStamp, subscriberId, it, state) } }
+            .awaitAll()
+            .flatten()
+            .groupingBy { it.uid }
+            .reduce { _, total, usage ->
+                total.copy(
+                    upload = total.upload + usage.upload,
+                    download = total.download + usage.download
+                )
+            }
+            .values.toList()
+    }
 
+    private suspend fun getNetworkDataForIndex(
+        startStamp: Long,
+        endStamp: Long,
+        subscriberId: String?,
+        queryIndex: Int,
+        state: DataState,
+    ): List<UsageData> = withContext(Dispatchers.IO) {
         val bucketsDeferred = async {
             val result = mutableListOf<UsageData>()
             networkStatsManager.querySummary(queryIndex, subscriberId, startStamp, endStamp).use { summary ->
@@ -91,6 +136,7 @@ class NetworkUsageManager(
                 while (summary.hasNextBucket()) {
                     val bucket = NetworkStats.Bucket()
                     summary.getNextBucket(bucket)
+                    if (state != DataState.All && bucket.dataState != state) continue
                     map.merge(bucket.uid, UsageData(bucket.txBytes, bucket.rxBytes, bucket.uid)) { old, new ->
                         old.copy(upload = old.upload + new.upload, download = old.download + new.download)
                     }
@@ -99,6 +145,9 @@ class NetworkUsageManager(
             }
             result
         }
+
+        // The device total carries no foreground/background split, so there is nothing to reconcile against
+        if (state != DataState.All) return@withContext bucketsDeferred.await()
 
         val deviceTotalDeferred = async {
             try {
@@ -138,42 +187,49 @@ class NetworkUsageManager(
         type: DataType,
         uid: Int?
     ): List<UsageData> = withContext(Dispatchers.IO) {
-        val typeQuery = type.queryIndex ?: return@withContext listOf()
         val map = mutableMapOf<LocalDateTime, UsageData>()
-        if (uid != null) {
-            val summary = networkStatsManager.queryDetailsForUid(typeQuery, subscriberId, startStamp, endStamp, uid)
-            while (summary.hasNextBucket()) {
-                val bucket = NetworkStats.Bucket()
-                summary.getNextBucket(bucket)
-                val end = fromTimestamp(bucket.endTimeStamp)
-                val start = fromTimestamp(bucket.startTimeStamp)
+        for (typeQuery in type.queryIndices) {
+            if (uid != null) {
+                val summary = networkStatsManager.queryDetailsForUid(typeQuery, subscriberId, startStamp, endStamp, uid)
+                while (summary.hasNextBucket()) {
+                    val bucket = NetworkStats.Bucket()
+                    summary.getNextBucket(bucket)
+                    val end = fromTimestamp(bucket.endTimeStamp)
+                    val start = fromTimestamp(bucket.startTimeStamp)
 
-                map.merge(start, UsageData(bucket.txBytes, bucket.rxBytes, start = start, end = end))
-                { old, new ->
-                    old.copy(
-                        upload = old.upload + new.upload,
-                        download = old.download + new.download
-                    )
-                }
-            }
-            summary.close()
-        } else {
-            val hours2 = 1000 * 60 * 60 * 2L
-            coroutineScope {
-                (startStamp..<endStamp step hours2).map { i ->
-                    async(Dispatchers.IO) {
-                        val bucket = networkStatsManager.querySummaryForDevice(typeQuery, subscriberId, i, i + hours2)
-                        val end = fromTimestamp(bucket.endTimeStamp)
-                        val start = fromTimestamp(bucket.startTimeStamp)
-                        UsageData(bucket.txBytes, bucket.rxBytes, start = start, end = end)
+                    map.merge(start, UsageData(bucket.txBytes, bucket.rxBytes, start = start, end = end))
+                    { old, new ->
+                        old.copy(
+                            upload = old.upload + new.upload,
+                            download = old.download + new.download
+                        )
                     }
-                }.awaitAll()
-            }.forEach { usage ->
-                map.merge(usage.start, usage) { old, new ->
-                    old.copy(
-                        upload = old.upload + new.upload,
-                        download = old.download + new.download
-                    )
+                }
+                summary.close()
+            } else {
+                val hours2 = 1000 * 60 * 60 * 2L
+                val usages = try {
+                    coroutineScope {
+                        (startStamp..<endStamp step hours2).map { i ->
+                            async(Dispatchers.IO) {
+                                val bucket = networkStatsManager.querySummaryForDevice(typeQuery, subscriberId, i, i + hours2)
+                                val end = fromTimestamp(bucket.endTimeStamp)
+                                val start = fromTimestamp(bucket.startTimeStamp)
+                                UsageData(bucket.txBytes, bucket.rxBytes, start = start, end = end)
+                            }
+                        }.awaitAll()
+                    }
+                } catch (e: SecurityException) {
+                    Timber.e(e)
+                    emptyList()
+                }
+                usages.forEach { usage ->
+                    map.merge(usage.start, usage) { old, new ->
+                        old.copy(
+                            upload = old.upload + new.upload,
+                            download = old.download + new.download
+                        )
+                    }
                 }
             }
         }
@@ -186,9 +242,9 @@ class NetworkUsageManager(
         query1: UsageQuery,
         query2: UsageQuery,
         subscriberId: String? = null
-    ): List<AppUsage> {
-        val usage1 = getNetworkDataForType(startStamp, endStamp, subscriberId, query1.dataType)
-        val usage2 = getNetworkDataForType(startStamp, endStamp, subscriberId, query2.dataType)
+    ): TimespanUsage {
+        val usage1 = getNetworkDataForType(startStamp, endStamp, subscriberId, query1.dataType, query1.dataState)
+        val usage2 = getNetworkDataForType(startStamp, endStamp, subscriberId, query2.dataType, query2.dataState)
 
         val uids = usage1.map { it.uid }.union(usage2.map { it.uid }).union(specialUIDs).filterNotNull()
 
@@ -204,9 +260,12 @@ class NetworkUsageManager(
             )
         }
 
+        val matching1 = usage1.filter { query1.matches(it) }
+        val matching2 = usage2.filter { query2.matches(it) }
+
         val totalUsage = DayUsage(
-            usage1 = allRows.sumOf { it.usage.usage1 },
-            usage2 = allRows.sumOf { it.usage.usage2 }
+            usage1 = matching1.sumOf { it.forDirection(query1.dataDirection) },
+            usage2 = matching2.sumOf { it.forDirection(query2.dataDirection) }
         )
 
         val apps = allRows
@@ -216,103 +275,192 @@ class NetworkUsageManager(
                     .thenByDescending { it.usage.totalUsage }
             )
 
-        return if (totalUsage.totalUsage > 0L) {
-            listOf(AppUsage(allApp, totalUsage)).plus(apps)
-        } else {
-            apps
-        }
+        return TimespanUsage(
+            totalUsage = AppUsage(allApp, totalUsage),
+            appUsages = apps,
+            split1 = DirectionSplit(
+                upload = matching1.sumOf { it.upload },
+                download = matching1.sumOf { it.download },
+            ),
+            split2 = DirectionSplit(
+                upload = matching2.sumOf { it.upload },
+                download = matching2.sumOf { it.download },
+            ),
+        )
     }
 
-    suspend fun getAllHourUsage(
-        dateParams: DateParams,
-        query1: UsageQuery,
-        query2: UsageQuery
-    ): List<HourUsage> {
-        val (startDate, endDate) = dateParams.getStartEndDates()
-        val startTime = startDate.atStartOfDay().toTimestamp()
-        val endTime = endDate.atStartOfDay().toTimestamp()
-        val oneHourMilli = 60 * 60 * 1000L
-        val twoHoursMilli = oneHourMilli * 2
-
-        val usage1 = getNetworkDataForTypeHourly(startTime, endTime, null, query1.dataType, query1.dataUID.uidQuery)
-        val usage2 = getNetworkDataForTypeHourly(startTime, endTime, null, query2.dataType, query2.dataUID.uidQuery)
-        val slots = 0..(endTime - startTime) step twoHoursMilli
-        val map1 = slots.associateWith { 0L }.toMutableMap()
-        val map2 = slots.associateWith { 0L }.toMutableMap()
-
-        for ((usageList, query, map) in listOf(
-            Triple(usage1, query1, map1),
-            Triple(usage2, query2, map2),
-        )) {
-            usageList.forEach { usage ->
-                val stampStart = usage.start.toTimestamp() - startTime
-                val stampEnd = usage.end.toTimestamp() - startTime
-                val bucketRange = stampStart..stampEnd
-
-                for (slot in slots) {
-                    val mapRange = slot..(slot+twoHoursMilli)
-                    val overlap = overlapRatio(bucketRange, mapRange)
-                    map[slot] = map.getValue(slot) + (usage.forDirection(query.dataDirection) * overlap).toLong()
+    suspend fun getAppUsageBreakdown(
+        uid: Int,
+        startStamp: Long,
+        endStamp: Long,
+        subscriberId: String? = null,
+    ): UsageBreakdown = coroutineScope {
+        val cells = listOf(DataType.Mobile, DataType.Wifi).map { type ->
+            async {
+                if (uid == otherUsersApp.uid) {
+                    // Derived from the device total, which carries no foreground/background split
+                    val usage = getNetworkDataForType(startStamp, endStamp, subscriberId, type)
+                        .find { it.uid == uid } ?: UsageData()
+                    mapOf(
+                        UsageCell(type, Upload, null) to usage.upload,
+                        UsageCell(type, Download, null) to usage.download,
+                    )
+                } else {
+                    getStateUsageForUid(uid, startStamp, endStamp, subscriberId, type)
                 }
             }
-        }
-
-        val start = fromTimestamp(startTime)
-        val result = (0..22 step 2).map { i ->
-            HourUsage(
-                start = start.withHour(i),
-                end = start.withHour(i).plusHours(2),
-                usage = DayUsage(
-                    date = dateParams.day,
-                    usage1 = map1.filter { it.key % (12 * twoHoursMilli) == i * oneHourMilli }.values.sum(),
-                    usage2 = map2.filter { it.key % (12 * twoHoursMilli) == i * oneHourMilli }.values.sum()
-                ),
-            )
-        }
-
-        return result
+        }.awaitAll()
+        UsageBreakdown(buildMap { cells.forEach(::putAll) })
     }
 
-    fun daysUsage(
+    private suspend fun getStateUsageForUid(
+        uid: Int,
+        startStamp: Long,
+        endStamp: Long,
+        subscriberId: String?,
+        type: DataType,
+    ): Map<UsageCell, Long> = withContext(Dispatchers.IO) {
+        val cells = listOf(DataState.Foreground, DataState.Background).flatMap { state ->
+            listOf(UsageCell(type, Upload, state), UsageCell(type, Download, state))
+        }.associateWithTo(mutableMapOf()) { 0L }
+
+        networkStatsManager.querySummary(type.queryIndices.single(), subscriberId, startStamp, endStamp).use { summary ->
+            val bucket = NetworkStats.Bucket()
+            while (summary.hasNextBucket()) {
+                summary.getNextBucket(bucket)
+                if (bucket.uid != uid) continue
+                val state = bucket.dataState
+                cells.merge(UsageCell(type, Upload, state), bucket.txBytes) { old, new -> old + new }
+                cells.merge(UsageCell(type, Download, state), bucket.rxBytes) { old, new -> old + new }
+            }
+        }
+        cells
+    }
+
+    suspend fun daysUsage(
         startDate: LocalDate,
         endDate: LocalDate,
         usageQuery1: UsageQuery?,
         usageQuery2: UsageQuery? = null
-    ): Flow<List<ScrollableBarData>> = flow {
-        val data: MutableList<ScrollableBarData> = mutableListOf()
-        val range = startDate.toEpochDay() until endDate.toEpochDay()
-        val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+    ): List<BarValue> = coroutineScope {
+        dayPeriods(startDate, endDate)
+            .map { async { periodUsage(it, usageQuery1, usageQuery2) } }
+            .awaitAll()
+    }
 
-        for (i in range) {
-            val now = LocalDate.ofEpochDay(i)
-            data.add(
-                ScrollableBarData(
-                    label = now.dayOfMonth.toString(),
-                    highlight = now.dayOfWeek == firstDayOfWeek,
-                    monthLabel = if (now.dayOfMonth == 1 || i == range.first) {
-                        now.month.getName(TextStyle.FULL_STANDALONE)
+    fun dayPeriods(startDate: LocalDate, endDate: LocalDate): List<UsagePeriod> {
+        val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+        return (startDate.toEpochDay() until endDate.toEpochDay()).mapIndexed { i, epochDay ->
+            val day = LocalDate.ofEpochDay(epochDay)
+            UsagePeriod(
+                start = day.atStartOfDay(),
+                end = day.plusDays(1).atStartOfDay(),
+                meta = ScrollableBarMeta(
+                    label = day.dayOfMonth.toString(),
+                    highlight = day.dayOfWeek == firstDayOfWeek,
+                    monthLabel = if (day.dayOfMonth == 1 || i == 0) {
+                        day.month.getName(TextStyle.FULL_STANDALONE)
                     } else {
                         null
                     },
-                )
+                ),
             )
         }
-        coroutineScope {
-            data.indices.map { i ->
-                async(Dispatchers.IO) {
-                    val now = LocalDate.ofEpochDay(i + startDate.toEpochDay())
-                    val usages = listOf(
-                        async { usageQuery1?.let { totalDayUsage(it, now) } },
-                        async { usageQuery2?.let { totalDayUsage(it, now) } }
-                    ).awaitAll()
-                    data[i] = data[i].copy(
-                        y1 = usages[0] ?: 0L,
-                        y2 = usages[1] ?: 0L,
-                    )
-                }
-            }.awaitAll()
+    }
+
+    fun hourPeriods(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        until: LocalDateTime,
+    ): List<UsagePeriod> {
+        val locale = Locale.getDefault()
+        val dayFormatter = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
+        return (startDate.toEpochDay() until endDate.toEpochDay())
+            .flatMap { epochDay ->
+                val day = LocalDate.ofEpochDay(epochDay)
+                (0 until 24 step 2).map { hour -> day.atTime(hour, 0) }
+            }
+            .filter { it <= until }
+            .mapIndexed { i, start ->
+                UsagePeriod(
+                    start = start,
+                    end = start.plusHours(2),
+                    meta = ScrollableBarMeta(
+                        label = start.toLocalTime().toHourString(),
+                        highlight = start.hour == 0,
+                        monthLabel = if (start.hour == 0 || i == 0) {
+                            start.format(dayFormatter)
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+    }
+
+    fun weekPeriods(startDate: LocalDate, endDate: LocalDate): List<UsagePeriod> {
+        val weekFields = WeekFields.of(Locale.getDefault())
+        val weekStarts = mutableListOf<LocalDate>()
+        var start = startDate.with(TemporalAdjusters.previousOrSame(weekFields.firstDayOfWeek))
+        while (start < endDate) {
+            weekStarts.add(start)
+            start = start.plusWeeks(1)
         }
-        emit(data.toList())
+
+        return weekStarts.mapIndexed { i, weekStart ->
+            UsagePeriod(
+                start = weekStart.atStartOfDay(),
+                end = weekStart.plusDays(7).atStartOfDay(),
+                meta = ScrollableBarMeta(
+                    label = weekStart[weekFields.weekOfWeekBasedYear()].toString(),
+                    monthLabel = if (i == 0 || weekStart.month != weekStarts[i - 1].month) {
+                        weekStart.month.getName(TextStyle.FULL_STANDALONE)
+                    } else {
+                        null
+                    },
+                ),
+            )
+        }
+    }
+
+    fun monthPeriods(startDate: LocalDate, endDate: LocalDate): List<UsagePeriod> {
+        val monthStarts = mutableListOf<LocalDate>()
+        var start = startDate.withDayOfMonth(1)
+        while (start < endDate) {
+            monthStarts.add(start)
+            start = start.plusMonths(1)
+        }
+
+        return monthStarts.mapIndexed { i, monthStart ->
+            UsagePeriod(
+                start = monthStart.atStartOfDay(),
+                end = monthStart.plusMonths(1).atStartOfDay(),
+                meta = ScrollableBarMeta(
+                    label = monthStart.month.getName(TextStyle.FULL_STANDALONE),
+                    monthLabel = if (i == 0 || monthStart.year != monthStarts[i - 1].year) {
+                        monthStart.year.toString()
+                    } else {
+                        null
+                    },
+                ),
+            )
+        }
+    }
+
+    suspend fun periodUsage(
+        period: UsagePeriod,
+        usageQuery1: UsageQuery?,
+        usageQuery2: UsageQuery?,
+    ): BarValue = coroutineScope {
+        val startStamp = period.start.toTimestamp()
+        val endStamp = period.end.toTimestamp()
+        val usage1 = async(Dispatchers.IO) {
+            usageQuery1?.let { totalUsage(it, startStamp, endStamp) } ?: 0L
+        }
+        val usage2 = async(Dispatchers.IO) {
+            usageQuery2?.let { totalUsage(it, startStamp, endStamp) } ?: 0L
+        }
+        BarValue(y1 = usage1.await(), y2 = usage2.await())
     }
 
     suspend fun queryDetails(queryIndex: Int, subscriberId: String?, startStamp: Long, endStamp: Long): NetworkStats = withContext(Dispatchers.IO) {

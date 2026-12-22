@@ -87,14 +87,14 @@ internal fun WeekendBonusRow(
             }
         }
         if (active == null && upcoming == null) {
-            TextButton(onClick = { showStart = true }) { Text(startLabel) }
+            TextButton(onClick = { showStart = true }) { Text(stringResource(R.string.add_bonus)) }
         }
     }
 
     if (showStart) {
         WeekendBonusPresetDialog(
             preset = WeekendBonusPresets(context).load(plan.hashedSubscriberID),
-            title = startLabel,
+            title = stringResource(R.string.plan_weekend_bonus),
             description = stringResource(R.string.plan_bonus_start_description),
             confirmLabel = startLabel,
             onDismiss = { showStart = false },

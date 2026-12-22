@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -35,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.leekleak.core.ui.components.BackAction
 import com.leekleak.core.ui.components.HazeScaffold
 import com.leekleak.core.ui.navigation.Navigator
-import com.leekleak.core.ui.theme.card
 import com.leekleak.trafficlight.R
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
@@ -63,11 +64,23 @@ fun LibraryLicenseScreen(navigator: Navigator) {
         ) {
             item {  }
             libraries?.let { libs ->
-                items(libs.libraries) { lib ->
+                itemsIndexed(libs.libraries) { index, lib ->
+                    val small = MaterialTheme.shapes.small
+                    val large = MaterialTheme.shapes.large
+                    val isFirst = index == 0
+                    val isLast = index == libs.libraries.lastIndex
                     Column (
                         Modifier
                             .fillMaxWidth()
-                            .card()
+                            .clip(
+                                small.copy(
+                                    topStart = if (isFirst) large.topStart else small.topStart,
+                                    topEnd = if (isFirst) large.topEnd else small.topEnd,
+                                    bottomStart = if (isLast) large.bottomStart else small.bottomStart,
+                                    bottomEnd = if (isLast) large.bottomEnd else small.bottomEnd,
+                                )
+                            )
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
                             .clickable {
                                 selectedLib = lib
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -118,6 +131,7 @@ fun LibraryLicenseScreen(navigator: Navigator) {
     }
     if (selectedLib != null) {
         ModalBottomSheet(
+            modifier = Modifier.statusBarsPadding().padding(top = 8.dp),
             onDismissRequest = { selectedLib = null },
             contentWindowInsets = { WindowInsets() }
         ) {

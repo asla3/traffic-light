@@ -2,7 +2,6 @@ package com.leekleak.trafficlight.ui.navigation
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -12,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalFloatingToolbar
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -68,6 +64,7 @@ import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
 import com.leekleak.core.ui.navigation.Navigator
 import com.leekleak.core.ui.navigation.SIDE_NAVBAR_PADDING
 import com.leekleak.core.ui.navigation.SIDE_NAVBAR_WIDTH
+import com.leekleak.core.ui.navigation.isWidescreenWindow
 import com.leekleak.core.ui.theme.LocalBlurEnabled
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -79,9 +76,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import org.koin.compose.navigation3.koinEntryProvider
 import org.koin.core.annotation.KoinExperimentalAPI
 
-private const val WIDESCREEN_BREAKPOINT = 600
-
-private val PillOutlineWidth = 1.dp
+private val PillOutlineWidth = 1.5.dp
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @OptIn(KoinExperimentalAPI::class)
@@ -95,11 +90,11 @@ fun NavigationManager(navigator: Navigator) {
         showBottomBar = currentEntry.isMainScreen()
     }
 
-    val isWidescreen = currentWindowAdaptiveInfoV2()
-        .windowSizeClass
-        .isWidthAtLeastBreakpoint(WIDESCREEN_BREAKPOINT)
+    val isWidescreen = isWidescreenWindow()
 
     val navigationBarHaze = rememberHazeState()
+
+    val screenFade = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
 
     CompositionLocalProvider(
         LocalNavigationBarPadding provides remember(isWidescreen) {
@@ -129,18 +124,18 @@ fun NavigationManager(navigator: Navigator) {
                         rememberViewModelStoreNavEntryDecorator()
                     ),
                     transitionSpec = {
-                        if (navigator.backStack.size == 1) fadeIn(tween()) togetherWith fadeOut(tween())
+                        if (navigator.backStack.size == 1) fadeIn(screenFade) togetherWith fadeOut(screenFade)
                         else {
                             slideInHorizontally { it } togetherWith
-                            slideOutHorizontally { -it / 2 } + scaleOut(targetScale = 0.7f) + fadeOut()
+                            slideOutHorizontally { -it / 2 } + scaleOut(targetScale = 0.7f) + fadeOut(screenFade)
                         }
                     },
                     popTransitionSpec = {
-                        slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn(tween()) togetherWith
+                        slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn(screenFade) togetherWith
                         slideOutHorizontally { it }
                     },
                     predictivePopTransitionSpec = {
-                        slideInHorizontally { -it/2 } + scaleIn(initialScale = 0.7f) + fadeIn(tween()) togetherWith
+                        slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn(screenFade) togetherWith
                         slideOutHorizontally { it }
                     }
                 )
@@ -162,6 +157,7 @@ private fun BottomNavigationBar(
     hazeState: HazeState,
 ) {
     val shape = CircleShape
+    val motionScheme = MaterialTheme.motionScheme
 
     Box(
         modifier = Modifier
@@ -172,8 +168,12 @@ private fun BottomNavigationBar(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically { it } + fadeIn(tween()) + scaleIn(tween(), 0.7f),
-            exit = slideOutVertically { it } + fadeOut(tween()) + scaleOut(tween(), 0.7f)
+            enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it } +
+                fadeIn(motionScheme.defaultEffectsSpec()) +
+                scaleIn(motionScheme.defaultSpatialSpec(), 0.7f),
+            exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { it } +
+                fadeOut(motionScheme.defaultEffectsSpec()) +
+                scaleOut(motionScheme.defaultSpatialSpec(), 0.7f)
         ) {
             HorizontalFloatingToolbar(
                 modifier = Modifier
@@ -205,19 +205,17 @@ private fun BottomNavigationBar(
 
 @Composable
 private fun Modifier.pillGlass(hazeState: HazeState, shape: Shape): Modifier {
-    val screen = MaterialTheme.colorScheme.background
-    val tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-    val solid = tint.compositeOver(screen)
+    val bg = MaterialTheme.colorScheme.background
 
-    if (!LocalBlurEnabled.current) return clip(shape).background(solid, shape)
+    if (!LocalBlurEnabled.current) return clip(shape).background(bg, shape)
 
     return clip(shape).hazeBlur(
         HazeInput.Sources(hazeState),
-        remember(tint, screen) {
+        remember(bg) {
             HazeBlurStyle {
-                backgroundColor(screen)
-                colorEffects(listOf(HazeColorEffect.tint(solid.copy(alpha = 0.8f))))
-                fallbackColorEffect(HazeColorEffect.tint(solid))
+                backgroundColor(bg)
+                colorEffects(listOf(HazeColorEffect.tint(bg.copy(alpha = 0.8f))))
+                fallbackColorEffect(HazeColorEffect.tint(bg))
             }
         },
     )
@@ -236,6 +234,7 @@ private fun SideNavigationRail(
     modifier: Modifier = Modifier,
 ) {
     val shape = MaterialTheme.shapes.extraLarge
+    val motionScheme = MaterialTheme.motionScheme
 
     Box(
         modifier = modifier
@@ -244,8 +243,12 @@ private fun SideNavigationRail(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally { it } + fadeIn(tween()) + scaleIn(tween(), 0.7f),
-            exit = slideOutHorizontally { it } + fadeOut(tween()) + scaleOut(tween(), 0.7f)
+            enter = slideInHorizontally(motionScheme.defaultSpatialSpec()) { it } +
+                fadeIn(motionScheme.defaultEffectsSpec()) +
+                scaleIn(motionScheme.defaultSpatialSpec(), 0.7f),
+            exit = slideOutHorizontally(motionScheme.defaultSpatialSpec()) { it } +
+                fadeOut(motionScheme.defaultEffectsSpec()) +
+                scaleOut(motionScheme.defaultSpatialSpec(), 0.7f)
         ) {
             VerticalFloatingToolbar(
                 modifier = Modifier
@@ -315,9 +318,7 @@ fun NavigationButton(
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(
-                    alpha = 0.72f
-                )
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)
             } else {
                 Color.Transparent
             },
@@ -327,14 +328,6 @@ fun NavigationButton(
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
         ),
-        border = if (selected) {
-            BorderStroke(
-                PillOutlineWidth,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-            )
-        } else {
-            null
-        },
         onClick = {
             if (navigator.current::class != route::class) {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)

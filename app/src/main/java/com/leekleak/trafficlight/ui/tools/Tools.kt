@@ -1,40 +1,63 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.leekleak.trafficlight.ui.tools
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.RoundedPolygon
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.leekleak.core.R
 import com.leekleak.core.ui.components.BackAction
 import com.leekleak.core.ui.components.CategoryTitleSmallText
 import com.leekleak.core.ui.components.HazeScaffold
-import com.leekleak.core.ui.components.SpeedIconPreview
+import com.leekleak.core.ui.components.gridItemShape
+import com.leekleak.trafficlight.ui.tools.notification.SpeedIconPreview
 import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
 import com.leekleak.core.ui.navigation.Navigator
 import com.leekleak.core.ui.theme.AppTheme
-import com.leekleak.core.ui.theme.card
+import com.leekleak.core.ui.theme.googleSansPlan
 import com.leekleak.trafficlight.BuildConfig
 import com.leekleak.trafficlight.ui.navigation.IperfScreenKey
 import com.leekleak.trafficlight.ui.navigation.NotificationSettingsKey
@@ -42,12 +65,13 @@ import com.leekleak.trafficlight.ui.navigation.OverlaySettingsKey
 import com.leekleak.trafficlight.ui.navigation.ToolsKey
 
 private val ToolCardMinWidth = 152.dp
-private val ToolGridSpacing = 8.dp
-private val ToolCardHeight = 104.dp
+private val ToolGridSpacing = 4.dp
+private val ToolCardHeight = 136.dp
 
-private class Tool(
+internal class Tool(
     val title: String,
     val icon: @Composable () -> Unit,
+    val decoration: RoundedPolygon,
     val onClick: () -> Unit,
 )
 
@@ -64,6 +88,7 @@ fun Tools(navigator: Navigator) {
                 Tool(
                     title = stringResource(R.string.notification),
                     icon = { SpeedIconPreview(modifier = Modifier.size(32.dp)) },
+                    decoration = MaterialShapes.Cookie12Sided,
                     onClick = { navigator.goTo(NotificationSettingsKey) },
                 ),
                 Tool(
@@ -73,6 +98,7 @@ fun Tools(navigator: Navigator) {
                         painter = painterResource(R.drawable.picture_in_picture),
                         contentDescription = null
                     ) },
+                    decoration = MaterialShapes.Clover4Leaf,
                     onClick = { navigator.goTo(OverlaySettingsKey) },
                 )
             )
@@ -90,6 +116,7 @@ fun Tools(navigator: Navigator) {
                                 contentDescription = null,
                             )
                         },
+                        decoration = MaterialShapes.Burst,
                         onClick = { navigator.goTo(IperfScreenKey) },
                     )
                 )
@@ -109,14 +136,20 @@ private fun ToolGrid(tools: List<Tool>) {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(ToolGridSpacing),
         ) {
-            tools.chunked(columns).forEach { rowTools ->
+            tools.chunked(columns).forEachIndexed { rowIndex, rowTools ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ToolGridSpacing),
                 ) {
-                    rowTools.forEach { tool ->
+                    rowTools.forEachIndexed { columnIndex, tool ->
                         ToolCard(
                             modifier = Modifier.weight(1f),
+                            shape = gridItemShape(
+                                index = rowIndex * columns + columnIndex,
+                                count = tools.size,
+                                columns = columns,
+                            ),
+                            decoration = tool.decoration,
                             title = tool.title,
                             icon = tool.icon,
                             onClick = tool.onClick,
@@ -134,33 +167,64 @@ private fun ToolGrid(tools: List<Tool>) {
 @Composable
 private fun ToolCard(
     modifier: Modifier = Modifier,
+    shape: Shape,
+    decoration: RoundedPolygon,
     title: String,
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    //val font = remember { googleSans(weight = 600f) }
+    val font = remember { googleSansPlan() }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val bouncy = spring<Float>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, bouncy)
+    val rotation by animateFloatAsState(if (pressed) 45f else 0f, bouncy)
 
-    Column(
+    Box(
         modifier = modifier
             .height(ToolCardHeight)
-            .card()
-            .clickable {
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(colorScheme.surfaceContainer)
+            .clickable(interactionSource = interactionSource, indication = ripple()) {
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onClick()
-            }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
+            },
     ) {
-        icon()
-        Text(
-            text = title,
-            maxLines = 2,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 40.dp, y = (-40).dp)
+                .size(140.dp)
+                .graphicsLayer { rotationZ = rotation }
+                .clip(decoration.toShape())
+                .background(colorScheme.onSurface.copy(alpha = 0.1f)),
         )
+        CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
+            Column(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                icon()
+                Text(
+                    text = title,
+                    fontFamily = font,
+                    autoSize = TextAutoSize.StepBased(16.sp, 28.sp),
+                    lineHeight = 28.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

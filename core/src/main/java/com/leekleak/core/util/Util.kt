@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +41,7 @@ import com.leekleak.core.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -78,6 +80,12 @@ fun fromTimestamp(stamp: Long): LocalDateTime {
     )
 }
 
+/**
+ * Follows time zone changes while the app is running, unlike LocalDateTime.now(clock),
+ * which keeps using the zone the clock was created with.
+ */
+fun Clock.localNow(): LocalDateTime = fromTimestamp(millis())
+
 fun LocalTime.toLocaleHourString(is24HourFormat: Boolean, short: Boolean = false): String {
     val pattern = if (is24HourFormat){
         "HH:mm"
@@ -89,11 +97,8 @@ fun LocalTime.toLocaleHourString(is24HourFormat: Boolean, short: Boolean = false
     return format(formatter)
 }
 
-fun LocalTime.toLocaleHourOnlyString(is24HourFormat: Boolean): String {
-    val pattern = if (is24HourFormat) "HH" else "hh a"
-    val formatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
-    return format(formatter)
-}
+fun LocalTime.toHourString(): String =
+    format(DateTimeFormatter.ofPattern("HH", Locale.getDefault()))
 
 fun DayOfWeek.getName(style: TextStyle) =
     this.getDisplayName(style, Locale.getDefault()).replaceFirstChar(Char::titlecase)
@@ -151,6 +156,9 @@ fun overlapRatio(range1: ClosedRange<Long>, range2: ClosedRange<Long>): Double {
 
     return overlapLength / (range1Length.toDouble())
 }
+
+fun Modifier.enabledAlpha(enabled: Boolean): Modifier =
+    graphicsLayer { alpha = if (enabled) 1f else 0.38f }
 
 @Composable
 fun Modifier.clearFocusOnTap(): Modifier {

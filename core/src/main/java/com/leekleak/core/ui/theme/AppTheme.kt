@@ -1,7 +1,7 @@
 package com.leekleak.core.ui.theme
 
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
@@ -30,7 +30,7 @@ fun AppTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as android.app.Activity).window
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
         }
     }
@@ -41,7 +41,7 @@ fun AppTheme(
         LocalSpeedInBits provides speedInBits,
         LocalBlurEnabled provides blurEnabled
     ) {
-        MaterialTheme(theme.getColors()) {
+        MaterialExpressiveTheme(colorScheme = theme.getColors()) {
             CompositionLocalProvider(LocalContentColor provides contentColorFor(colorScheme.background)) {
                 content()
             }

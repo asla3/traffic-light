@@ -10,6 +10,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -19,10 +21,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import com.leekleak.core.R
 import com.leekleak.trafficlight.database.DataPlanExtra
-import com.leekleak.core.charts.GraphTheme
 import com.leekleak.core.ui.theme.LocalSizeMetric
 import com.leekleak.core.ui.theme.googleSans
 import com.leekleak.core.util.DataSize
@@ -38,10 +38,11 @@ fun ExtraGraph(
     modifier: Modifier = Modifier,
     extra: DataPlanExtra,
     showOnlyMax: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
 ) {
-    val primaryColor = GraphTheme.primaryColor
-    val onPrimaryColor = GraphTheme.onPrimaryColor
-    val onBackgroundColor = GraphTheme.onBackgroundColor
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onBackgroundColor = MaterialTheme.colorScheme.onSurface
 
     val maximum: Long = extra.dataAmount.byteValue
     val used: Long = extra.dataUsed
@@ -90,7 +91,7 @@ fun ExtraGraph(
 
     Canvas(modifier = modifier
         .height(128.dp)
-        .clip(MaterialTheme.shapes.medium)
+        .clip(shape)
     ) {
         if (!showOnlyMax) {
             val width = used.toFloat() / safeMax * size.width

@@ -1,67 +1,59 @@
 package com.leekleak.trafficlight.model
 
-import android.app.usage.NetworkStats
 import com.leekleak.core.util.DataSize
-import com.leekleak.core.util.DataSizeUnit
-import com.leekleak.core.util.fromTimestamp
+import com.leekleak.trafficlight.database.TimeInterval
+import com.leekleak.trafficlight.integrations.tasker.WeekendBonusPreset
+import com.leekleak.trafficlight.services.notifications.expirations
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import com.leekleak.core.util.toTimestamp
 import com.leekleak.trafficlight.database.CryptoManager
 import com.leekleak.trafficlight.database.DataPlan
-import com.leekleak.trafficlight.database.DataPlanDao
 import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
-import com.leekleak.trafficlight.database.TimeInterval
-import io.mockk.coEvery
-import io.mockk.coVerify
+import com.leekleak.trafficlight.database.DataType
+import com.leekleak.trafficlight.testing.FakeDataPlanDao
+import com.leekleak.trafficlight.testing.FakeNetworkStats
+import com.leekleak.trafficlight.testing.TestClock
+import com.leekleak.trafficlight.testing.UtcRule
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.security.KeyStore
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DataPlanManagerTest {
+    @get:Rule val utc = UtcRule()
 
-    private lateinit var dao: FakeDataPlanDao
-    private lateinit var networkUsageManager: NetworkUsageManager
-    private lateinit var dataPlanManager: DataPlanManager
+    private val bucketStart = LocalDateTime.of(2023, 10, 15, 12, 0)
+    private val clock = TestClock(bucketStart.plusHours(1))
+    private val stats = FakeNetworkStats()
+    private val dao = FakeDataPlanDao()
+    private val dataPlanManager = DataPlanManager(dao, stats.networkUsageManager, clock)
 
     @Before
     fun setUp() {
-        networkUsageManager = mockk(relaxed = true)
-
-        val networkStats = mockk<NetworkStats>(relaxed = true)
-        every { networkStats.hasNextBucket() } returns false
-        coEvery { networkUsageManager.queryDetails(any(), any(), any(), any()) } returns networkStats
-        coEvery { networkUsageManager.getNetworkDataForType(any(), any(), any(), any()) } returns emptyList()
-
         mockkStatic(KeyStore::class)
         every { KeyStore.getInstance(any<String>()) } returns mockk(relaxed = true)
         mockkObject(CryptoManager)
         every { CryptoManager.decrypt(any()) } answers { firstArg() }
         every { CryptoManager.encrypt(any()) } answers { firstArg() }
         every { CryptoManager.hashIdentifier(any()) } answers { firstArg() }
-
-        dao = FakeDataPlanDao()
-        dataPlanManager = DataPlanManager(dao, networkUsageManager)
     }
 
     @After
@@ -91,23 +83,21 @@ class DataPlanManagerTest {
     }
 
     @Test
-    fun `getSnapshot reuses cache within ttl and refreshes after invalidation`() = runTest {
+    fun `getSnapshot is cached until it gets old or the plan changes`() = runTest {
         val plan = testPlan()
-        dao.add(plan)
+        suspend fun shownUsage(plan: DataPlan) = dataPlanManager.getSnapshot(plan).mainDataUsed
 
-        dataPlanManager.getSnapshot(plan)
-        dataPlanManager.getSnapshot(plan)
+        assertEquals(0L, shownUsage(plan))
 
-        coVerify(exactly = 1) {
-            networkUsageManager.getNetworkDataForType(any(), any(), any(), any())
-        }
+        recordUsage(clock.now, 100L)
+        assertEquals(0L, shownUsage(plan))
 
-        dataPlanManager.addPlan(plan.copy(mainDataUsed = 42L))
-        dataPlanManager.getSnapshot(plan.copy(mainDataUsed = 42L))
+        clock.now = clock.now.plusSeconds(6)
+        assertEquals(100L, shownUsage(plan))
 
-        coVerify(exactly = 2) {
-            networkUsageManager.getNetworkDataForType(any(), any(), any(), any())
-        }
+        val changed = plan.copy(mainDataUsed = 42L, lastUpdateStamp = bucketStart.toTimestamp())
+        dataPlanManager.addPlan(changed)
+        assertEquals(142L, shownUsage(changed))
     }
 
     @Test
@@ -116,51 +106,84 @@ class DataPlanManagerTest {
     }
 
     @Test
-    fun `manual activation can correct a package that was started too late`() = runTest {
-        val now = System.currentTimeMillis()
-        val selectedStart = now - 3_600_000L
-        val plan = testPlan().copy(
+    fun `resetPlan clears settings but keeps the SIM assignment`() = runTest {
+        val plan = testPlan(mainDataUsed = 123L).copy(
+            simIndex = 1,
+            carrierName = "Carrier",
             configured = true,
-            manualActivation = true,
-            interval = TimeInterval.DAY,
-            intervalMultiplier = 1,
-            startDate = now - 1_800_000L,
-            lastUpdateStamp = now,
+            notification = true,
+            note = "note",
         )
         dao.add(plan)
 
-        assertTrue(dataPlanManager.startManualPlan(plan.hashedSubscriberID, plan.startDate, selectedStart))
-        val started = dao.plans.value.single()
-        assertEquals(selectedStart, started.startDate)
-        assertEquals(fromTimestamp(selectedStart).plusDays(1).toTimestamp(), started.mainExpiryStamp)
-        coVerify { networkUsageManager.queryDetails(any(), any(), selectedStart, any()) }
+        dataPlanManager.resetPlan(plan.hashedSubscriberID)
+
+        val reset = dao.plans.value.single()
+        val expected = DataPlan(
+            hashedSubscriberID = plan.hashedSubscriberID,
+            encryptedSubscriberID = plan.encryptedSubscriberID,
+            simIndex = 1,
+            carrierName = "Carrier",
+            createdAt = reset.createdAt,
+        )
+        assertEquals(expected, reset)
     }
 
     @Test
-    fun `manual activation preserves settled add-on usage if the selected start overlaps it`() = runTest {
-        val now = System.currentTimeMillis()
-        val plan = testPlan().copy(
-            configured = true,
-            manualActivation = true,
-            interval = TimeInterval.DAY,
-            intervalMultiplier = 1,
-            startDate = 0L,
-            lastUpdateStamp = now - 30_000L,
-            extras = listOf(
-                DataPlanExtra(
-                    dataAmount = DataSize(1_000_000L),
-                    unit = DataSizeUnit.MB,
-                    startStamp = now - 120_000L,
-                    expiryStamp = now + 60_000L,
-                    dataUsed = 500_000L,
-                )
-            ),
-        )
-        dao.add(plan)
+    fun `saved plan shows the entered usage when everything goes to the main plan`() = runTest {
+        recordUsage(clock.now, 300L)
 
-        assertFalse(dataPlanManager.startManualPlan(plan.hashedSubscriberID, plan.startDate, now - 60_000L))
-        assertEquals(plan, dao.plans.value.single())
+        assertSavedUsageIsShown(main = 5000L)
+        assertSavedUsageIsShown(main = 0L)
+        assertSavedUsageIsShown(main = 5000L, extra = 1000L)
     }
+
+    @Test
+    fun `saved plan shows the entered usage when an extra has room for the recent usage`() = runTest {
+        recordUsage(clock.now, 300L)
+
+        assertSavedUsageIsShown(main = 5000L, extra = 0L)
+    }
+
+    @Test
+    fun `saved plan shows the entered usage when an extra has less room than the recent usage`() = runTest {
+        recordUsage(clock.now, 300L)
+
+        assertSavedUsageIsShown(main = 5000L, extra = 900L)
+    }
+
+    @Test
+    fun `usage after saving is added on top of the entered usage`() = runTest {
+        recordUsage(clock.now, 300L)
+        val saved = dataPlanManager.saveConfiguredPlan(enteredPlan(main = 5000L, extra = 900L))
+
+        recordUsage(bucketStart.plusHours(2), 150L)
+        clock.now = bucketStart.plusHours(5)
+        val snapshot = dataPlanManager.getSnapshot(saved)
+
+        assertEquals(1000L, snapshot.extras.single().dataUsed)
+        assertEquals(5050L, snapshot.mainDataUsed)
+    }
+
+    private suspend fun assertSavedUsageIsShown(main: Long, extra: Long? = null) {
+        val saved = dataPlanManager.saveConfiguredPlan(enteredPlan(main, extra))
+        val snapshot = dataPlanManager.getSnapshot(saved)
+
+        assertEquals(main to listOfNotNull(extra), snapshot.mainDataUsed to snapshot.extras.map { it.dataUsed })
+    }
+
+    private fun enteredPlan(main: Long, extra: Long?) = testPlan(mainDataUsed = main).copy(
+        mainDataSize = DataSize(10_000L),
+        extras = listOfNotNull(extra).map {
+            DataPlanExtra(
+                dataAmount = DataSize(1000L),
+                dataUsed = it,
+                startStamp = LocalDate.of(2023, 10, 1).toTimestamp(),
+                expiryStamp = LocalDate.of(2023, 11, 1).toTimestamp(),
+            )
+        },
+        lastUpdateStamp = bucketStart.toTimestamp(),
+    )
 
     private fun testPlan(mainDataUsed: Long = 0L): DataPlan = DataPlan(
         hashedSubscriberID = "hash",
@@ -171,45 +194,46 @@ class DataPlanManagerTest {
         lastUpdateStamp = 0L
     )
 
-    private class FakeDataPlanDao : DataPlanDao {
-        val plans = MutableStateFlow<List<DataPlan>>(emptyList())
+    private fun recordUsage(at: LocalDateTime, bytes: Long) =
+        stats.record(DataType.Mobile, at, download = bytes, subscriberId = "subscriber")
 
-        override suspend fun getAll(): List<DataPlan> = plans.value
+    @Test
+    fun `notification can start an expired package once but cannot replace an active one`() = runTest {
+        val plan = testPlan().copy(configured = true, manualActivation = true, interval = TimeInterval.DAY)
+        dao.add(plan)
+        assertTrue(dataPlanManager.startManualPlan("hash", plan.startDate, null, inactiveOnly = true))
+        assertFalse(dataPlanManager.startManualPlan("hash", plan.startDate, null, inactiveOnly = true))
+        assertFalse(dataPlanManager.startManualPlan("hash", clock.millis(), null, inactiveOnly = true))
+        assertEquals(clock.millis(), dao.plans.value.single().startDate)
+    }
 
-        override suspend fun getByHash(hashedID: String): DataPlan? =
-            plans.value.find { it.hashedSubscriberID == hashedID }
+    @Test
+    fun `scheduled bonus is independent of main plan and only active within its window`() = runTest {
+        val now = clock.millis()
+        val start = now + 3_600_000
+        val bonus = requireNotNull(WeekendBonusPreset(1500, 2).activate(start, now))
+        val plan = testPlan().copy(configured = true, manualActivation = true, startDate = 0)
+        dao.add(plan)
+        assertTrue(dataPlanManager.addWeekendBonus("hash", bonus))
+        val saved = dao.plans.value.single()
+        val snapshot = dataPlanManager.getSnapshot(saved)
+        assertNull(snapshot.activeWeekendBonus(start - 1))
+        assertEquals(bonus, snapshot.activeWeekendBonus(start))
+        assertNull(snapshot.activeWeekendBonus(bonus.expiryStamp))
+        assertEquals(bonus.expiryStamp, saved.expirations().single().time)
+        assertFalse(dataPlanManager.addWeekendBonus("hash", bonus.copy(expiryStamp = bonus.expiryStamp + 1)))
+    }
 
-        override val allPlansFlow: Flow<List<DataPlan>>
-            get() = plans.map { it.sortedBy { plan -> plan.simIndex } }
-
-        override val activePlansFlow: Flow<List<DataPlan>>
-            get() = allPlansFlow.map { plans -> plans.filter { it.simIndex != -1 } }
-
-        override fun getActivePlansWithNotificationsFlow(): Flow<List<DataPlan>> =
-            activePlansFlow.map { plans -> plans.filter { it.notification } }
-
-        override fun getActivePlansWithNotificationsCountFlow(): Flow<Int> =
-            getActivePlansWithNotificationsFlow().map { it.size }
-
-        override suspend fun getActivePlans(): List<DataPlan> =
-            plans.value.filter { it.simIndex != -1 }.sortedBy { it.simIndex }
-
-        override suspend fun add(dataPlan: DataPlan) {
-            plans.update { current ->
-                current.filterNot { it.hashedSubscriberID == dataPlan.hashedSubscriberID } + dataPlan
-            }
-        }
-
-        override suspend fun addAll(plans: List<DataPlan>) {
-            this.plans.update { current ->
-                val updated = current.associateBy { it.hashedSubscriberID }.toMutableMap()
-                plans.forEach { updated[it.hashedSubscriberID] = it }
-                updated.values.toList()
-            }
-        }
-
-        override suspend fun delete(hashedID: String) {
-            plans.update { current -> current.filterNot { it.hashedSubscriberID == hashedID } }
-        }
+    @Test
+    fun `paused expiry skips weekend and early termination suppresses main expiry`() {
+        val friday = LocalDateTime.of(2026, 12, 18, 15, 0)
+        val plan = testPlan().copy(configured = true, manualActivation = true, interval = TimeInterval.DAY,
+            pauseExpiryOnWeekends = true, startDate = friday.toTimestamp())
+        val end = friday.plusDays(3).toTimestamp()
+        assertEquals(end, plan.expirations().single().time)
+        assertTrue(plan.isMainActive(end - 1))
+        assertFalse(plan.isMainActive(end))
+        assertTrue(plan.copy(endedAt = end - 1).expirations().isEmpty())
+        assertTrue(plan.copy(manualActivation = false).expirations().isEmpty())
     }
 }

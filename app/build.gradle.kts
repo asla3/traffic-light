@@ -31,9 +31,12 @@ android {
         applicationId = "com.leekleak.trafficlight"
         minSdk = 28
         targetSdk = 37
-        versionCode = 59
-        versionName = "4.0-beta1"
+        versionCode = 60
+        versionName = "4.0"
         base.archivesName = "$namespace-$versionName"
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        }
     }
     buildTypes {
         release {
@@ -43,7 +46,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -92,6 +94,17 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+        dex {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "META-INF/**/LICENSE.txt",
+                "META-INF/*.version",
+                "kotlin/**",
+                "DebugProbesKt.bin",
+            )
         }
     }
 
@@ -142,7 +155,6 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.koin.annotations)
-    implementation(libs.androidx.compose.adaptive)
 
     implementation(libs.androidx.lifecycle.service)
 
@@ -178,7 +190,6 @@ dependencies {
 
     implementation(libs.haze)
     implementation(libs.haze.blur)
-    implementation(libs.haze.blur.materials)
 
     "playImplementation"(libs.review)
     "playImplementation"(libs.review.ktx)
@@ -196,7 +207,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }

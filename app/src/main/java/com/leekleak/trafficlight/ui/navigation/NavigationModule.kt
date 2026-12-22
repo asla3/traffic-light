@@ -3,6 +3,7 @@ package com.leekleak.trafficlight.ui.navigation
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leekleak.core.ui.navigation.LocalNavigator
+import com.leekleak.trafficlight.ui.history.AppDetailVM
 import com.leekleak.trafficlight.ui.history.History
 import com.leekleak.trafficlight.ui.history.HistoryVM
 import com.leekleak.trafficlight.ui.overview.Overview
@@ -41,6 +42,7 @@ val navigationModule = module {
             refresh = viewModel::refresh,
             setDataType = viewModel::setDataType,
             setRange = viewModel::setRange,
+            dismissHint = viewModel::dismissHint,
         )
     }
     navigation<DataPlansKey> { key ->
@@ -63,18 +65,23 @@ val navigationModule = module {
     navigation<HistoryKey> {
         val viewModel: HistoryVM = koinViewModel<HistoryVM>()
         val uiState by viewModel.uiState
+        val appDetailVM: AppDetailVM = koinViewModel<AppDetailVM>()
+        val appDetailState by appDetailVM.uiState
         History(
             uiState = uiState,
+            appDetailState = appDetailState,
             refresh = viewModel::refresh,
             updateDateQuery = viewModel::updateDateQuery,
-            updateHourQuery = viewModel::updateHourQuery,
             updateQuery = viewModel::updateQuery,
             updateQueryUID = viewModel::updateQueryUID,
             updateQueries = viewModel::updateQueries,
-            updateListQuery = viewModel::updateListQuery,
             persistFilters = viewModel::persistFilters,
             resetFilters = viewModel::resetFilters,
-            packageSettingsIntent = viewModel::packageSettingsIntent,
+            openAppDetail = { app ->
+                appDetailVM.open(app, uiState.dateParams, uiState.query1, uiState.query2)
+            },
+            updateCustomQuery = appDetailVM::updateCustomQuery,
+            dismissAppDetail = appDetailVM::dismiss,
         )
     }
     navigation<ToolsKey> { Tools(LocalNavigator.current) }
@@ -137,6 +144,12 @@ val navigationModule = module {
             navigator = LocalNavigator.current,
             uiState = uiState,
             setOverlay = viewModel::setOverlay,
+            setOverlayType = viewModel::setOverlayType,
+            setGraphSize = viewModel::setGraphSize,
+            setPortraitOnly = viewModel::setPortraitOnly,
+            setSpacing = viewModel::setSpacing,
+            setSlim = viewModel::setSlim,
+            resetOverlayPosition = viewModel::resetOverlayPosition,
             onOverlayPermissionChanged = viewModel::onOverlayPermissionChanged,
         )
     }

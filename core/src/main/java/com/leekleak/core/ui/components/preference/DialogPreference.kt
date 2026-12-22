@@ -2,7 +2,6 @@ package com.leekleak.core.ui.components.preference
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.leekleak.core.R
 import com.leekleak.core.ui.components.FancyDialog
+import com.leekleak.core.ui.components.SettingsCategoryColumn
 
 @Composable
 fun DialogPreference(
@@ -86,6 +86,7 @@ fun <T> DialogItemSelectPreference(
 ) {
     val currentValueLabel = values.find { it.first == value }?.second ?: value.toString()
     val haptic = LocalHapticFeedback.current
+    val motionScheme = MaterialTheme.motionScheme
     DialogPreference(
         modifier = modifier,
         title = title,
@@ -93,24 +94,22 @@ fun <T> DialogItemSelectPreference(
         icon = icon,
         enabled = enabled,
     ) {
-        Column(
+        SettingsCategoryColumn(
             modifier = Modifier
-                .padding(vertical = 12.dp)
                 .fillMaxWidth()
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            values.forEach { (itemValue, label) ->
+            values.forEach { [itemValue, label] ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(MaterialTheme.shapes.small)
                         .clickable {
                             onValueChanged(itemValue)
                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                         }
-                        .background(if (itemValue == value) colorScheme.primary else colorScheme.background)
+                        .background(if (itemValue == value) colorScheme.primary else colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -123,8 +122,10 @@ fun <T> DialogItemSelectPreference(
                     )
                     AnimatedVisibility(
                         visible = itemValue == value,
-                        enter = fadeIn(tween()) + scaleIn(),
-                        exit = fadeOut(tween()) + scaleOut()
+                        enter = fadeIn(motionScheme.defaultEffectsSpec()) +
+                            scaleIn(motionScheme.fastSpatialSpec()),
+                        exit = fadeOut(motionScheme.defaultEffectsSpec()) +
+                            scaleOut(motionScheme.fastSpatialSpec())
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.check_circle),

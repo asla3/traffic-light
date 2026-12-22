@@ -1,5 +1,6 @@
 package com.leekleak.trafficlight.model
 
+import com.leekleak.core.util.localNow
 import com.leekleak.core.util.toTimestamp
 import com.leekleak.trafficlight.database.CryptoManager
 import com.leekleak.trafficlight.database.DataPlan
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Clock
 
 data class DataPlanRefresh(
     val plan: DataPlan,
@@ -26,6 +28,7 @@ data class DataPlanRefresh(
 class DataPlanManager(
     private val dao: DataPlanDao,
     private val networkUsageManager: NetworkUsageManager,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     val activePlans: Flow<List<DataPlan>> = dao.activePlansFlow
     val activePlansWithNotifications: Flow<List<DataPlan>> = dao.getActivePlansWithNotificationsFlow()
@@ -65,28 +68,38 @@ class DataPlanManager(
         )
     }
 
-    suspend fun deletePlan(hashedSubscriberID: String) = dataMutex.withLock {
+    suspend fun resetPlan(hashedSubscriberID: String) = dataMutex.withLock {
+        val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock
         invalidateSnapshot(hashedSubscriberID)
-        dao.delete(hashedSubscriberID)
+        dao.add(
+            DataPlan(
+                hashedSubscriberID = plan.hashedSubscriberID,
+                encryptedSubscriberID = plan.encryptedSubscriberID,
+                simIndex = plan.simIndex,
+                carrierName = plan.carrierName
+            )
+        )
     }
 
     suspend fun startManualPlan(
         hashedSubscriberID: String,
         expectedStart: Long,
         selectedStart: Long?,
+        inactiveOnly: Boolean = false,
     ): Boolean = dataMutex.withLock {
         val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock false
         if (!plan.configured || !plan.manualActivation || plan.startDate != expectedStart) {
             return@withLock false
         }
-        val now = System.currentTimeMillis()
+        val now = clock.millis()
+        if (inactiveOnly && (plan.simIndex < 0 || plan.isMainActive(now))) return@withLock false
         val startedAt = selectedStart ?: now
         if (!plan.canStartPackageAt(startedAt, now)) return@withLock false
 
         val started = plan.startPackage(startedAt)
-        val (updated, snapshot) = started.copy(
+        val [updated, snapshot] = started.copy(
             lastUpdateStamp = minOf(started.lastUpdateStamp, startedAt),
-        ).updateUsageAndSnapshot(networkUsageManager)
+        ).updateUsageAndSnapshot(networkUsageManager, clock.localNow())
         dao.add(updated)
         snapshotCacheMutex.withLock {
             snapshotCache[hashedSubscriberID] = snapshot
@@ -149,7 +162,7 @@ class DataPlanManager(
         if (!plan.configured || !plan.manualActivation || startedAt <= 0L || plan.startDate != startedAt) {
             return@withLock false
         }
-        val now = System.currentTimeMillis()
+        val now = clock.millis()
         if (!plan.isMainActive(now)) return@withLock true
 
         invalidateSnapshot(subscriber)
@@ -182,8 +195,22 @@ class DataPlanManager(
             dao.add(updated)
             return@withLock updated
         }
-        val (updatedPlan, snapshot) = withContext(Dispatchers.Default) {
-            plan.updateUsageAndSnapshot(networkUsageManager)
+        val now = clock.localNow()
+        if (!plan.manualActivation && plan.extras.none { it.weekendBonus }) {
+            val saved = plan.copy(
+                lastUpdateStamp = plan.updateUsage(networkUsageManager, now).lastUpdateStamp,
+                lastSafetyState = -1,
+                mainStartStamp = plan.getStartDate(false, now).toTimestamp(),
+                mainExpiryStamp = plan.getStartDate(true, now).toTimestamp(),
+                budgetOvershotNotified = false,
+                configured = true,
+            ).withoutVolatileUsage(networkUsageManager, now)
+            invalidateSnapshot(saved.hashedSubscriberID)
+            dao.add(saved)
+            return@withLock saved
+        }
+        val [updatedPlan, snapshot] = withContext(Dispatchers.Default) {
+            plan.updateUsageAndSnapshot(networkUsageManager, clock.localNow())
         }
 
         val volatileMain = snapshot.mainDataUsed - updatedPlan.mainDataUsed
@@ -211,19 +238,20 @@ class DataPlanManager(
     }
 
     suspend fun computeUsage(plan: DataPlan, resetUsage: Boolean = false): DataPlanRefresh {
+        val now = clock.localNow()
         val basePlan = if (resetUsage) {
             plan.copy(
                 mainDataUsed = 0,
                 lastUpdateStamp = 0,
                 extras = plan.extras.map { it.copy(dataUsed = 0, expired = false) },
-                mainStartStamp = plan.getStartDate(false).toTimestamp(),
-                mainExpiryStamp = plan.getStartDate(true).toTimestamp(),
+                mainStartStamp = plan.getStartDate(next = false, at = now).toTimestamp(),
+                mainExpiryStamp = plan.getStartDate(next = true, at = now).toTimestamp(),
             )
         } else {
             plan
         }
-        val (updatedPlan, snapshot) = withContext(Dispatchers.Default) {
-            basePlan.updateUsageAndSnapshot(networkUsageManager)
+        val [updatedPlan, snapshot] = withContext(Dispatchers.Default) {
+            basePlan.updateUsageAndSnapshot(networkUsageManager, now)
         }
         return DataPlanRefresh(updatedPlan, snapshot)
     }
@@ -232,7 +260,7 @@ class DataPlanManager(
         plan: DataPlan,
         maxAgeMs: Long = SNAPSHOT_UPDATE_MS
     ): DataPlanSnapshot = dataMutex.withLock {
-        val now = System.currentTimeMillis()
+        val now = clock.millis()
         val cachedSnapshot = snapshotCacheMutex.withLock {
             snapshotCache[plan.hashedSubscriberID]
         }
@@ -242,7 +270,7 @@ class DataPlanManager(
 
         val currentPlan = dao.getByHash(plan.hashedSubscriberID) ?: plan
         val snapshot = withContext(Dispatchers.Default) {
-            currentPlan.getUsageSnapshot(networkUsageManager)
+            currentPlan.getUsageSnapshot(networkUsageManager, clock.localNow())
         }
         snapshotCacheMutex.withLock {
             snapshotCache[plan.hashedSubscriberID] = snapshot
@@ -271,10 +299,11 @@ class DataPlanManager(
         val currentPlans = dao.getActivePlans()
         if (currentPlans.isEmpty()) return@withLock emptyList()
 
+        val now = clock.localNow()
         val results = coroutineScope {
             currentPlans.map { plan ->
                 async(Dispatchers.Default) {
-                    val (updatedPlan, snapshot) = plan.updateUsageAndSnapshot(networkUsageManager)
+                    val [updatedPlan, snapshot] = plan.updateUsageAndSnapshot(networkUsageManager, now)
                     DataPlanRefresh(updatedPlan, snapshot)
                 }
             }.awaitAll()
@@ -299,8 +328,9 @@ class DataPlanManager(
 
     suspend fun refreshPlan(hashedSubscriberID: String): DataPlanRefresh? = dataMutex.withLock {
         val plan = dao.getByHash(hashedSubscriberID) ?: return@withLock null
-        val (updatedPlan, snapshot) = withContext(Dispatchers.Default) {
-            plan.updateUsageAndSnapshot(networkUsageManager)
+        val now = clock.localNow()
+        val [updatedPlan, snapshot] = withContext(Dispatchers.Default) {
+            plan.updateUsageAndSnapshot(networkUsageManager, now)
         }
         if (updatedPlan != plan) {
             dao.add(updatedPlan)

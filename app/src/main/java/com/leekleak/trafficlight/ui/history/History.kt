@@ -1,6 +1,6 @@
 package com.leekleak.trafficlight.ui.history
 
-import android.content.Intent
+import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,7 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,12 +37,14 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.ModalBottomSheet
@@ -51,9 +54,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,38 +71,50 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.leekleak.core.R
-import com.leekleak.core.charts.LineGraph
-import com.leekleak.core.charts.ScrollableBarGraph
-import com.leekleak.core.charts.model.ScrollableBarData
 import com.leekleak.core.ui.components.BackAction
 import com.leekleak.core.ui.components.HazeScaffold
 import com.leekleak.core.ui.components.SearchField
 import com.leekleak.core.ui.components.ShizukuStoppedTag
-import com.leekleak.core.ui.components.iconToggleButton
 import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
+import com.leekleak.core.ui.navigation.isWidescreenWindow
 import com.leekleak.core.ui.theme.AppTheme
 import com.leekleak.core.ui.theme.googleSans
+import com.leekleak.core.util.DataSize
 import com.leekleak.core.util.getName
-import com.leekleak.core.util.rememberIs24HourFormat
-import com.leekleak.core.util.toLocaleHourOnlyString
+import com.leekleak.core.util.toHourString
+import com.leekleak.core.util.toTimestamp
+import com.leekleak.trafficlight.charts.LineGraph
+import com.leekleak.trafficlight.charts.ScrollableBarGraph
+import com.leekleak.trafficlight.charts.StreamingBarSource
+import com.leekleak.trafficlight.charts.model.BarValue
+import com.leekleak.trafficlight.charts.model.ScrollableBarMeta
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataDirection
+import com.leekleak.trafficlight.database.DataState
 import com.leekleak.trafficlight.database.DataType
 import com.leekleak.trafficlight.database.DayUsage
-import com.leekleak.trafficlight.database.DropdownItem
+import com.leekleak.trafficlight.database.DirectionSplit
+import com.leekleak.trafficlight.database.LabelIconProvider
+import com.leekleak.trafficlight.database.TimespanUsage
 import com.leekleak.trafficlight.database.UsageQuery
 import com.leekleak.trafficlight.model.AppManager.Companion.allApp
 import com.leekleak.trafficlight.model.AppManager.Companion.otherUsersApp
@@ -113,9 +129,11 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
 val imageWidth = 32.dp
@@ -123,48 +141,49 @@ val imageWidth = 32.dp
 @Composable
 fun History(
     uiState: HistoryUiState,
+    appDetailState: AppDetailUiState,
     refresh: () -> Unit,
-    updateDateQuery: (day: LocalDate, showMonth: Boolean) -> Unit,
-    updateHourQuery: (Int) -> Unit,
+    updateDateQuery: (time: LocalDateTime, timespan: Timespan) -> Unit,
     updateQuery: (Int, UsageQuery) -> Unit,
     updateQueryUID: (Int, Int) -> Unit,
     updateQueries: (UsageQuery, UsageQuery) -> Unit,
-    updateListQuery: (ListParam) -> Unit,
     persistFilters: () -> Unit,
     resetFilters: () -> Unit,
-    packageSettingsIntent: suspend (Int) -> Intent?,
+    openAppDetail: (DataUID) -> Unit,
+    updateCustomQuery: (CustomQuery) -> Unit,
+    dismissAppDetail: () -> Unit,
 ) {
     LifecycleResumeEffect(Unit) {
         refresh()
         onPauseOrDispose {}
     }
 
-    val totalMaximum = remember(uiState.appList) {
-        uiState.appList.maxOfOrNull { it.usage.totalUsage } ?: 0
+    val totalMaximum = remember(uiState.timespanUsage) {
+        uiState.timespanUsage.appUsages.maxOfOrNull { max(it.usage.usage1, it.usage.usage2) } ?: 0
     }
-    var selectedApp by remember { mutableStateOf<AppUsage?>(null) }
+    val showAllApps = {
+        updateQueries(
+            uiState.query1.copy(dataUID = allApp),
+            uiState.query2.copy(dataUID = allApp),
+        )
+    }
     var showFilter by remember { mutableStateOf(false) }
     if (showFilter) HistoryFilter(
         uiState = uiState,
+        updateDateQuery = updateDateQuery,
         updateQuery = updateQuery,
         updateQueryUID = updateQueryUID,
-        updateListQuery = updateListQuery,
         persistFilters = persistFilters,
         resetFilters = resetFilters,
     ) { showFilter = false }
 
-    selectedApp?.let { item ->
-        AppDetailSheet(
-            app = item.app,
-            usageQueries = uiState.queries,
-            usage1 = item.usage.usage1,
-            usage2 = item.usage.usage2,
-            maximum = totalMaximum,
-            updateQueries = updateQueries,
-            packageSettingsIntent = packageSettingsIntent,
-            onDismissRequest = { selectedApp = null },
-        )
-    }
+    AppDetailSheet(
+        uiState = appDetailState,
+        usageQueries = uiState.queries,
+        updateQueries = updateQueries,
+        updateCustomQuery = updateCustomQuery,
+        onDismissRequest = dismissAppDetail,
+    )
 
     HazeScaffold(
         title = stringResource(R.string.history),
@@ -194,13 +213,11 @@ fun History(
         }
         val listContentPadding = PaddingValues(
             start = 16.dp,
-            top = 16.dp,
+            top = paddingValues.calculateTopPadding() + 16.dp,
             end = 16.dp,
             bottom = paddingValues.calculateBottomPadding()
         )
-        val isWidescreen = currentWindowAdaptiveInfoV2()
-            .windowSizeClass
-            .isWidthAtLeastBreakpoint(600)
+        val isWidescreen = isWidescreenWindow()
         val listState = rememberLazyListState()
 
         if (isWidescreen) {
@@ -211,33 +228,31 @@ fun History(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .clipToBounds()
                         .padding(top = paddingValues.calculateTopPadding(), start = startPadding),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     HistoryGraphAndFilters(
                         uiState = uiState,
                         updateDateQuery = updateDateQuery,
-                        updateHourQuery = updateHourQuery,
                     )
-                    HistoryLegend(uiState)
+                    HistoryOverviewCard(uiState)
                 }
-                Box(
+                LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(top = paddingValues.calculateTopPadding())
+                        .fillMaxHeight(),
+                    contentPadding = listContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    state = listState
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = listContentPadding,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        state = listState
-                    ) {
-                        historyAppItems(
-                            uiState = uiState,
-                            onSelectApp = { selectedApp = it },
-                            totalMaximum = totalMaximum,
-                        )
-                    }
+                    historyAppItems(
+                        uiState = uiState,
+                        onSelectApp = openAppDetail,
+                        onShowAllApps = showAllApps,
+                        totalMaximum = totalMaximum,
+                        fillHeight = true,
+                    )
                 }
             }
         } else {
@@ -257,22 +272,16 @@ fun History(
                         HistoryGraphAndFilters(
                             uiState = uiState,
                             updateDateQuery = updateDateQuery,
-                            updateHourQuery = updateHourQuery,
                         )
-                        HistoryLegend(uiState)
+                        HistoryOverviewCard(uiState)
                     }
                 }
-                if (uiState.appFilterActive) {
-                    item(key = "placeholder", contentType = "placeholder") {
-                        AppListPlaceholder()
-                    }
-                } else {
-                    historyAppItems(
-                        uiState = uiState,
-                        onSelectApp = { selectedApp = it },
-                        totalMaximum = totalMaximum,
-                    )
-                }
+                historyAppItems(
+                    uiState = uiState,
+                    onSelectApp = openAppDetail,
+                    onShowAllApps = showAllApps,
+                    totalMaximum = totalMaximum,
+                )
             }
         }
     }
@@ -281,129 +290,244 @@ fun History(
 @Composable
 private fun HistoryGraphAndFilters(
     uiState: HistoryUiState,
-    updateDateQuery: (day: LocalDate, showMonth: Boolean) -> Unit,
-    updateHourQuery: (Int) -> Unit,
+    updateDateQuery: (time: LocalDateTime, timespan: Timespan) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val is24HourFormat by rememberIs24HourFormat()
-    val hourGraphData = remember(uiState.hourList, is24HourFormat) {
-        uiState.hourList.map { hour ->
-            ScrollableBarData(
-                y1 = hour.usage.usage1,
-                y2 = hour.usage.usage2,
-                label = hour.start.toLocalTime().toLocaleHourOnlyString(is24HourFormat),
-            )
-        }
-    }
-    val hourView = uiState.listParam == ListParam.HourList
-    val showHourGraph = hourView && hourGraphData.isNotEmpty()
+    val font = remember { googleSans(weight = 600f) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        modifier = Modifier.padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            modifier = Modifier.fillMaxWidth(),
+            text = timespanTitle(uiState.dateParams),
+            fontFamily = font,
+            fontSize = 20.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         ScrollableBarGraph(
-            if (showHourGraph) hourGraphData else uiState.usage,
-            monthSelected = uiState.dateParams.showMonth,
+            source = uiState.barSource,
+            minBarWidth = when (uiState.dateParams.timespan) {
+                Timespan.Month -> 104.dp
+                Timespan.Week -> 56.dp
+                else -> 32.dp
+            },
+            initialSelectedIndex = uiState.selectedIndex,
         ) {
-            if (showHourGraph) {
-                uiState.hourList.getOrNull(it)?.let { hour -> updateHourQuery(hour.start.hour) }
-            } else {
-                updateDateQuery(
-                    uiState.timespanStartDate.plusDays(it.toLong()),
-                    uiState.dateParams.showMonth
-                )
+            val timespan = uiState.dateParams.timespan
+            val start = uiState.timespanStartDate.atStartOfDay()
+            val time = when (timespan) {
+                Timespan.Hour -> start.plusHours(2L * it)
+                Timespan.Day -> start.plusDays(it.toLong())
+                Timespan.Week -> start.plusWeeks(it.toLong())
+                Timespan.Month -> start.plusMonths(it.toLong())
             }
-        }
-        ButtonGroup(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.small)
-                .background(colorScheme.primary)
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            expandedRatio = 0.05f,
-            overflowIndicator = {}
-        ) {
-            iconToggleButton(
-                onSelect = {
-                    updateDateQuery(uiState.dateParams.day, true)
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                },
-                text = uiState.dateParams.day.month.getName(TextStyle.FULL),
-                selected = uiState.dateParams.showMonth,
-                weight = 3f,
-                enabled = !hourView,
-            )
-            iconToggleButton(
-                onSelect = {
-                    updateDateQuery(uiState.dateParams.day, false)
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                },
-                text = uiState.dateParams.day.dayOfMonth.toString(),
-                selected = !uiState.dateParams.showMonth,
-                weight = 1f
-            )
+            updateDateQuery(time, timespan)
         }
     }
 }
 
 @Composable
-private fun HistoryLegend(uiState: HistoryUiState) {
-    Row(
+private fun timespanTitle(dateParams: DateParams): String {
+    val context = LocalContext.current
+    return remember(dateParams, context) {
+        val [start, end] = dateParams.getStartEnd()
+        val flags = when (dateParams.timespan) {
+            Timespan.Hour -> DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR
+            Timespan.Day -> DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_NO_YEAR
+            Timespan.Week -> DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR
+            Timespan.Month -> DateUtils.FORMAT_NO_MONTH_DAY or DateUtils.FORMAT_SHOW_YEAR
+        } or DateUtils.FORMAT_SHOW_DATE
+        DateUtils.formatDateRange(context, start.toTimestamp(), end.toTimestamp(), flags)
+    }
+}
+
+@Composable
+private fun RowScope.UsageOverviewCard(
+    usage: Long,
+    background: Color = colorScheme.surfaceContainerHigh,
+    header: @Composable (Color) -> Unit,
+) {
+    val tint = contentColorFor(background)
+    val usageString = remember(usage) { DataSize(usage).toString() }
+
+    Column(
         modifier = Modifier
+            .weight(1f)
             .fillMaxWidth()
-            .padding(start = imageWidth + 16.dp, end = 8.dp, bottom = 6.dp, top = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .background(background, MaterialTheme.shapes.small)
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        LegendIcons(uiState.queries.first)
-        LegendIcons(uiState.queries.second)
+        header(tint)
+        OverviewText(usageString, tint)
+    }
+}
+
+@Composable
+private fun OverviewText(text: String, tint: Color) {
+    Text(
+        text = text,
+        maxLines = 2,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        overflow = TextOverflow.Ellipsis,
+        color = tint
+    )
+}
+
+@Composable
+private fun HistoryOverviewCard(
+    uiState: HistoryUiState,
+) {
+    val validQueries = listOf(uiState.query1, uiState.query2).filter { it.dataType != DataType.None }
+    if (validQueries.isEmpty()) return
+    val showDirection = validQueries.size == 1 && validQueries.first().dataDirection == DataDirection.Bidirectional
+
+    Row(
+        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth().height(IntrinsicSize.Max).clip(MaterialTheme.shapes.large),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (showDirection) {
+            val isFirst = uiState.query1.dataType != DataType.None
+            val query = if (isFirst) uiState.query1 else uiState.query2
+            val split = if (isFirst) uiState.timespanUsage.split1 else uiState.timespanUsage.split2
+            UsageOverviewCard(
+                usage = split.upload,
+            ) {
+                Icon(
+                    painter = painterResource(DataDirection.Upload.iconRes),
+                    contentDescription = stringResource(R.string.upload),
+                    tint = it,
+                )
+            }
+            UsageOverviewCard(
+                usage = if (isFirst) {
+                    uiState.timespanUsage.totalUsage.usage.usage1
+                } else {
+                    uiState.timespanUsage.totalUsage.usage.usage2
+                },
+                background = if (isFirst) colorScheme.primary else colorScheme.tertiary,
+            ) { LegendIcons(query, it) }
+            UsageOverviewCard(
+                usage = split.download,
+            ) {
+                Icon(
+                    painter = painterResource(DataDirection.Download.iconRes),
+                    contentDescription = stringResource(R.string.download),
+                    tint = it,
+                )
+            }
+        } else {
+            if (uiState.query1.dataType != DataType.None) {
+                UsageOverviewCard(
+                    usage = uiState.timespanUsage.totalUsage.usage.usage1,
+                    background = colorScheme.primary,
+                ) { LegendIcons(uiState.query1, it) }
+            }
+            if (validQueries.size == 2) {
+                UsageOverviewCard(
+                    usage = uiState.timespanUsage.totalUsage.usage.totalUsage,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.apps),
+                        contentDescription = stringResource(R.string.all_apps),
+                        tint = it,
+                    )
+                }
+            }
+            if (uiState.query2.dataType != DataType.None) {
+                UsageOverviewCard(
+                    usage = uiState.timespanUsage.totalUsage.usage.usage2,
+                    background = colorScheme.tertiary,
+                ) { LegendIcons(uiState.query2, it) }
+            }
+        }
     }
 }
 
 private fun LazyListScope.historyAppItems(
     uiState: HistoryUiState,
-    onSelectApp: (AppUsage) -> Unit,
+    onSelectApp: (DataUID) -> Unit,
+    onShowAllApps: () -> Unit,
     totalMaximum: Long,
+    fillHeight: Boolean = false,
 ) {
-    items(uiState.appList, key = { it.app.uid }, contentType = { "app" }) { item ->
-        Box(Modifier.animateItem()) {
-            AppItem(
-                usageQueries = uiState.queries,
-                usage1 = item.usage.usage1,
-                usage2 = item.usage.usage2,
-                maximum = totalMaximum,
-                onClick = { onSelectApp(item) }
-            ) {
-                item.app.GetIcon(Modifier.size(imageWidth))
-            }
+    if (uiState.appFilterActive) {
+        item(key = "placeholder", contentType = "placeholder") {
+            AppListPlaceholder(
+                modifier = if (fillHeight) Modifier.fillParentMaxHeight() else Modifier,
+                onShowAllApps = onShowAllApps,
+            )
+        }
+        return
+    }
+    items(uiState.timespanUsage.appUsages, key = { it.app.uid }, contentType = { "app" }) { item ->
+        AppItem(
+            usageQueries = uiState.queries,
+            usage1 = item.usage.usage1,
+            usage2 = item.usage.usage2,
+            maximum = totalMaximum,
+            onClick = { onSelectApp(item.app) }
+        ) {
+            item.app.GetIcon(Modifier.size(imageWidth))
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LazyItemScope.AppListPlaceholder() {
-    Box(
-        modifier = Modifier
-            .padding(top = 8.dp)
-            .background(colorScheme.surfaceContainer)
+private fun AppListPlaceholder(
+    modifier: Modifier = Modifier,
+    onShowAllApps: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .fillParentMaxHeight(),
-        contentAlignment = Alignment.Center,
+            .padding(vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(MaterialShapes.Cookie12Sided.toShape())
+                .background(colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
+                modifier = Modifier.size(32.dp),
                 painter = painterResource(R.drawable.filter_list),
                 contentDescription = null,
-                tint = colorScheme.onSurfaceVariant,
+                tint = colorScheme.onSecondaryContainer,
             )
-            Text(
-                text = stringResource(R.string.nothing_to_show_for_filter),
-                color = colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        }
+        Text(
+            text = stringResource(R.string.nothing_to_show_for_filter),
+            style = MaterialTheme.typography.titleMedium,
+            color = colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Button(
+            colors = ButtonDefaults.filledTonalButtonColors(),
+            shape = MaterialTheme.shapes.large,
+            onClick = {
+                onShowAllApps()
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.apps), null)
+                Text(stringResource(R.string.all_apps))
+            }
         }
     }
 }
@@ -411,19 +535,29 @@ private fun LazyItemScope.AppListPlaceholder() {
 @Composable
 private fun LegendIcons(
     usageQuery: UsageQuery,
+    tint: Color,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
             painter = painterResource(usageQuery.dataType.iconRes),
-            contentDescription = stringResource(usageQuery.dataType.nameRes),
+            contentDescription = stringResource(usageQuery.dataType.labelRes),
+            tint = tint
         )
 
         AnimatedVisibility(usageQuery.dataDirection != DataDirection.Bidirectional) {
             Icon(
                 painter = painterResource(usageQuery.dataDirection.iconRes),
-                contentDescription = stringResource(usageQuery.dataDirection.nameRes),
+                contentDescription = stringResource(usageQuery.dataDirection.labelRes),
+                tint = tint
+            )
+        }
+        AnimatedVisibility(usageQuery.dataState != DataState.All) {
+            Icon(
+                painter = painterResource(usageQuery.dataState.iconRes),
+                contentDescription = stringResource(usageQuery.dataState.labelRes),
+                tint = tint
             )
         }
         AnimatedVisibility(usageQuery.dataUID != allApp) {
@@ -436,15 +570,14 @@ private fun LegendIcons(
 @Composable
 fun HistoryFilter(
     uiState: HistoryUiState,
+    updateDateQuery: (time: LocalDateTime, timespan: Timespan) -> Unit,
     updateQuery: (Int, UsageQuery) -> Unit,
     updateQueryUID: (Int, Int) -> Unit,
-    updateListQuery: (ListParam) -> Unit,
     persistFilters: () -> Unit,
     resetFilters: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
 
     val font = remember { googleSans(weight = 600f) }
 
@@ -485,34 +618,14 @@ fun HistoryFilter(
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text(
-                    text = stringResource(R.string.list),
+                    text = stringResource(R.string.graph),
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     fontFamily = font
                 )
-                ButtonGroup(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        4.dp,
-                        Alignment.CenterHorizontally
-                    ),
-                    expandedRatio = 0.05f,
-                    overflowIndicator = {}
-                ) {
-                    iconToggleButton(
-                        onSelect = { updateListQuery(ListParam.AppList) },
-                        text = ListParam.AppList.getString(context),
-                        icon = { Icon(painterResource(R.drawable.apps), null) },
-                        selected = uiState.listParam == ListParam.AppList,
-                        weight = 1f
-                    )
-                    iconToggleButton(
-                        onSelect = { updateListQuery(ListParam.HourList) },
-                        text = ListParam.HourList.getString(context),
-                        icon = { Icon(painterResource(R.drawable.clock_analog), null) },
-                        selected = uiState.listParam == ListParam.HourList,
-                        weight = 1f
-                    )
-                }
+                TimespanSelector(
+                    selectedTimespan = uiState.dateParams.timespan,
+                    onSelectTimespan = { updateDateQuery(uiState.dateParams.time, it) },
+                )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
             Row(
@@ -589,11 +702,9 @@ fun RowScope.HistoryItemSettings(
                 updateQuery(n, query.copy(dataType = it))
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            text = stringResource(query.dataType.nameRes),
+            selected = query.dataType,
             items = DataType.entries
-        ) {
-            Icon(painterResource(query.dataType.iconRes), null)
-        }
+        )
         FilterDropdownButton(
             n = n,
             enabled = query.dataType != DataType.None,
@@ -601,11 +712,19 @@ fun RowScope.HistoryItemSettings(
                 updateQuery(n, query.copy(dataDirection = it))
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
             },
-            text = stringResource(query.dataDirection.nameRes),
+            selected = query.dataDirection,
             items = DataDirection.entries
-        ) {
-            Icon(painterResource(query.dataDirection.iconRes), null)
-        }
+        )
+        FilterDropdownButton(
+            n = n,
+            enabled = query.dataType != DataType.None,
+            onSelect = {
+                updateQuery(n, query.copy(dataState = it))
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            selected = query.dataState,
+            items = DataState.entries
+        )
 
         var showAppPicker by remember { mutableStateOf(false) }
         FilterButton(
@@ -635,7 +754,7 @@ fun RowScope.HistoryItemSettings(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, FlowPreview::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 private fun AppSearchDialog(
     apps: List<DataUID>,
     onSelect: (uid: Int) -> Unit,
@@ -740,13 +859,12 @@ private fun FilterButton(
 }
 
 @Composable
-private fun <T : DropdownItem> FilterDropdownButton(
+internal fun <T : LabelIconProvider> FilterDropdownButton(
     n: Int,
     enabled: Boolean,
     onSelect: (item: T) -> Unit,
     items: List<T>,
-    text: String,
-    icon: @Composable (() -> Unit)
+    selected: T,
 ) {
     val scrollState = rememberScrollState()
     var expanded by remember { mutableStateOf(false)}
@@ -759,8 +877,8 @@ private fun <T : DropdownItem> FilterDropdownButton(
             n = n,
             enabled = enabled,
             onClick = {expanded = true},
-            text = text,
-            icon = icon
+            text = stringResource(selected.labelRes),
+            icon = { Icon(painterResource(selected.iconRes), null) }
         )
         DropdownMenu(
             expanded = expanded,
@@ -768,8 +886,12 @@ private fun <T : DropdownItem> FilterDropdownButton(
             shape = MaterialTheme.shapes.medium,
             scrollState = scrollState,
         ) {
-            items.forEach {
-                it.DropdownMenuItem { onSelect(it) }
+            items.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(item.labelRes)) },
+                    onClick = { onSelect(item) },
+                    leadingIcon = { Icon(painterResource(item.iconRes), null) },
+                )
             }
         }
     }
@@ -796,55 +918,28 @@ fun AppItem(
                 onClick()
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
             }
+            .padding(vertical = 1.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(modifier = Modifier.padding(start = 4.dp)) {
-                icon()
-            }
-            LineGraph(
-                maximum = maximum,
-                data = Pair(graphUsage1, graphUsage2)
-            )
-        }
+        LineGraph(
+            maximum = maximum,
+            usage1 = graphUsage1,
+            usage2 = graphUsage2,
+            icon = { Box(modifier = Modifier.padding(start = 4.dp)) { icon() } },
+        )
     }
 }
 
-@Composable
-fun LineGraphHeader(usageQueries: Pair<UsageQuery, UsageQuery>) {
-    val context = LocalContext.current
-
-    Column (Modifier.fillMaxWidth()) {
-        Row {
-            if (usageQueries.first.dataType != DataType.None) {
-                Text(
-                    modifier = Modifier.weight(1f),
-                    text = usageQueries.first.toString(context),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colorScheme.tertiary
-                )
-            }
-            if (usageQueries.second.dataType != DataType.None) {
-                Text(
-                    modifier = Modifier.weight(1f),
-                    text = usageQueries.second.toString(context),
-                    textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colorScheme.tertiary
-                )
-            }
-        }
-    }
-}
+private fun sampleBarSource(bars: List<Pair<ScrollableBarMeta, BarValue>>) = StreamingBarSource(
+    metas = bars.map { it.first },
+    placeholders = bars.withIndex().associate { [i, bar] -> i to bar.second },
+) { BarValue() }
 
 private fun sampleHistoryUiState(): HistoryUiState {
     val today = LocalDate.now()
     val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
     val usage = (0 until MAX_DAYS).map { index ->
         val day = today.minusDays((MAX_DAYS - 1 - index).toLong())
-        ScrollableBarData(
+        ScrollableBarMeta(
             label = day.dayOfMonth.toString(),
             highlight = day.dayOfWeek == firstDayOfWeek,
             monthLabel = if (day.dayOfMonth == 1) {
@@ -852,37 +947,131 @@ private fun sampleHistoryUiState(): HistoryUiState {
             } else {
                 null
             },
+        ) to BarValue(
             y1 = 1_200_000_000L * ((index * 7) % 9 + 1),
             y2 = 800_000_000L * ((index * 3) % 5 + 1),
         )
     }
     return HistoryUiState(
-        usage = usage,
-        appList = listOf(
-            AppUsage(allApp, DayUsage(usage1 = 6_400_000_000L, usage2 = 4_200_000_000L)),
-            AppUsage(tetheringApp, DayUsage(usage1 = 1_800_000_000L, usage2 = 320_000_000L)),
-            AppUsage(removedApp, DayUsage(usage1 = 240_000_000L, usage2 = 90_000_000L)),
-            AppUsage(otherUsersApp, DayUsage(usage1 = 96_000_000L, usage2 = 12_000_000L)),
+        barSource = sampleBarSource(usage),
+        timespanUsage = TimespanUsage(
+            totalUsage = AppUsage(allApp, DayUsage(usage1 = 6_400_000_000L, usage2 = 4_200_000_000L)),
+            appUsages = listOf(
+                AppUsage(tetheringApp, DayUsage(usage1 = 1_800_000_000L, usage2 = 320_000_000L)),
+                AppUsage(removedApp, DayUsage(usage1 = 240_000_000L, usage2 = 90_000_000L)),
+                AppUsage(otherUsersApp, DayUsage(usage1 = 96_000_000L, usage2 = 12_000_000L)),
+            ),
+            split1 = DirectionSplit(upload = 2_100_000_000L, download = 4_300_000_000L),
+            split2 = DirectionSplit(upload = 1_500_000_000L, download = 2_700_000_000L),
         ),
     )
 }
 
+private fun sampleHourUiState(): HistoryUiState {
+    val start = LocalDate.now().minusDays(2).atStartOfDay()
+    val usage = (0 until 36).map { index ->
+        val slot = start.plusHours(2L * index)
+        ScrollableBarMeta(
+            label = slot.toLocalTime().toHourString(),
+            highlight = slot.hour == 0,
+            monthLabel = if (slot.hour == 0) slot.dayOfMonth.toString() else null,
+        ) to BarValue(
+            y1 = 300_000_000L * ((index * 5) % 7 + 1),
+            y2 = 150_000_000L * ((index * 3) % 4 + 1),
+        )
+    }
+    return sampleHistoryUiState().copy(
+        barSource = sampleBarSource(usage),
+        dateParams = DateParams(start.plusHours(70), Timespan.Hour),
+    )
+}
+
 @PreviewLightDark
+@Preview(name = "Widescreen", widthDp = 840, heightDp = 480)
 @Composable
 private fun HistoryPreview() {
     AppTheme {
         History(
             uiState = sampleHistoryUiState(),
+            appDetailState = AppDetailUiState(),
             refresh = {},
             updateDateQuery = { _, _ -> },
-            updateHourQuery = {},
             updateQuery = { _, _ -> },
             updateQueryUID = { _, _ -> },
             updateQueries = { _, _ -> },
-            updateListQuery = {},
             persistFilters = {},
             resetFilters = {},
-            packageSettingsIntent = { null },
+            openAppDetail = {},
+            updateCustomQuery = {},
+            dismissAppDetail = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun HistoryHourPreview() {
+    AppTheme {
+        History(
+            uiState = sampleHourUiState(),
+            appDetailState = AppDetailUiState(),
+            refresh = {},
+            updateDateQuery = { _, _ -> },
+            updateQuery = { _, _ -> },
+            updateQueryUID = { _, _ -> },
+            updateQueries = { _, _ -> },
+            persistFilters = {},
+            resetFilters = {},
+            openAppDetail = {},
+            updateCustomQuery = {},
+            dismissAppDetail = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun HistoryDirectionalPreview() {
+    AppTheme {
+        History(
+            uiState = sampleHistoryUiState().copy(
+                query2 = UsageQuery(DataType.None),
+            ),
+            appDetailState = AppDetailUiState(),
+            refresh = {},
+            updateDateQuery = { _, _ -> },
+            updateQuery = { _, _ -> },
+            updateQueryUID = { _, _ -> },
+            updateQueries = { _, _ -> },
+            persistFilters = {},
+            resetFilters = {},
+            openAppDetail = {},
+            updateCustomQuery = {},
+            dismissAppDetail = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Preview(name = "Widescreen", widthDp = 840, heightDp = 480)
+@Composable
+private fun HistoryAppFilterPreview() {
+    AppTheme {
+        History(
+            uiState = sampleHistoryUiState().copy(
+                query1 = UsageQuery(DataType.Mobile, dataUID = tetheringApp),
+            ),
+            appDetailState = AppDetailUiState(),
+            refresh = {},
+            updateDateQuery = { _, _ -> },
+            updateQuery = { _, _ -> },
+            updateQueryUID = { _, _ -> },
+            updateQueries = { _, _ -> },
+            persistFilters = {},
+            resetFilters = {},
+            openAppDetail = {},
+            updateCustomQuery = {},
+            dismissAppDetail = {},
         )
     }
 }

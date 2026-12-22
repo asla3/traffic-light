@@ -21,10 +21,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.leekleak.core.ui.theme.card
 import com.leekleak.core.ui.theme.googleSans
+import com.leekleak.core.util.enabledAlpha
 import kotlin.math.roundToInt
 
 @Composable
@@ -50,7 +51,6 @@ fun SliderPreference(
    SliderComponent(
        modifier = modifier
            .fillMaxWidth()
-           .padding(vertical = 4.dp)
            .card()
            .padding(start = 8.dp, end = 16.dp, bottom = 4.dp),
        modifierLabelText = modifierLabelText,
@@ -76,13 +76,20 @@ fun SliderComponent(
 ) {
     val haptic = LocalHapticFeedback.current
     val fontFamilyBold = remember { googleSans(weight = 800f) }
+    val valueIndex = values.indexOfFirst { it.first == value }.coerceAtLeast(0)
     val sliderState = rememberSliderState(
-        value = values.indexOfFirst { it.first == value }.coerceAtLeast(0).toFloat(),
+        value = valueIndex.toFloat(),
         steps = (values.size - 2).coerceAtLeast(0),
         trackRange = 0f..((values.size - 1).coerceAtLeast(0).toFloat()),
     )
 
-    Column(modifier = modifier.alpha(if (enabled) 1f else 0.38f)) {
+    LaunchedEffect(valueIndex) {
+        if (sliderState.value.roundToInt() != valueIndex) {
+            sliderState.value = valueIndex.toFloat()
+        }
+    }
+
+    Column(modifier = modifier.enabledAlpha(enabled)) {
         Row(
             modifier = Modifier.padding(top = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -14,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import com.leekleak.core.R
 import com.leekleak.core.util.fromTimestamp
 import com.leekleak.core.util.toTimestamp
-import java.time.ZoneOffset
 
 @Composable
 internal fun PlanStartTime(
@@ -27,7 +26,7 @@ internal fun PlanStartTime(
     val time = start.toLocalTime().withSecond(0).withNano(0)
     key(openedAt) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+            initialSelectedDate = date,
         )
         val timePickerState = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute)
 

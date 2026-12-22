@@ -7,11 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -33,10 +33,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -46,7 +48,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +64,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -110,7 +111,10 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -125,21 +129,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leekleak.core.R
-import com.leekleak.core.charts.GraphTheme.wifiShape
+import com.leekleak.core.charts.ShapeHelper.randomRoundShape
 import com.leekleak.core.ui.components.BackAction
 import com.leekleak.core.ui.components.CategoryTitleSmallText
 import com.leekleak.core.ui.components.FancyDialog
 import com.leekleak.core.ui.components.HazeScaffold
 import com.leekleak.core.ui.components.NotificationWarningDialog
 import com.leekleak.core.ui.components.SearchField
+import com.leekleak.core.ui.components.SettingsCategoryColumn
 import com.leekleak.core.ui.components.SlideAnimatedVisibility
 import com.leekleak.core.ui.components.categoryTitleSmall
 import com.leekleak.core.ui.components.formatSizeValue
+import com.leekleak.core.ui.components.gridItemShape
 import com.leekleak.core.ui.components.iconToggleButton
 import com.leekleak.core.ui.components.parseSizeNumber
 import com.leekleak.core.ui.components.preference.IconPreference
 import com.leekleak.core.ui.components.preference.Preference
-import com.leekleak.core.ui.components.preference.SliderComponent
+import com.leekleak.core.ui.components.preference.SliderPreference
 import com.leekleak.core.ui.components.preference.SwitchPreference
 import com.leekleak.core.ui.components.rememberSyncedIntInput
 import com.leekleak.core.ui.components.rememberSyncedSizeInput
@@ -165,10 +171,13 @@ import com.leekleak.trafficlight.model.search
 import com.leekleak.trafficlight.ui.theme.backgrounds
 import java.text.DecimalFormat
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import kotlin.math.E
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 @Composable
 fun DataPlanConfig(
@@ -277,20 +286,13 @@ fun DataPlanConfig(
                     Row(verticalAlignment = Alignment.Bottom) {
                         CategoryTitleSmallText(stringResource(R.string.usage))
                         Spacer(modifier = Modifier.weight(1f))
-
                     }
                 }
                 item {
-                    Column(
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .card()
-                    ) {
+                    SettingsCategoryColumn {
                         Button(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = MaterialTheme.shapes.small,
                             enabled = canEstimate,
                             onClick = {
                                 viewModel.onCalculateUsage()
@@ -306,10 +308,10 @@ fun DataPlanConfig(
                                 text = stringResource(R.string.estimate_usage)
                             )
                         }
-                        HorizontalDivider()
+
                         if (!newPlan.manualActivation || newPlan.startDate != 0L) {
                             UsageInputPreference(newPlan) { usage -> viewModel.updatePlan { it.copy(mainDataUsed = usage) } }
-                            HorizontalDivider()
+
                         }
                         ExtrasConfig(
                             newPlan = newPlan,
@@ -334,15 +336,14 @@ fun DataPlanConfig(
                     } }
 
                     Column(
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .card()
-                            .padding(vertical = 8.dp),
+                        modifier = Modifier.clip(MaterialTheme.shapes.large),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateContentSize(),
+                                .animateContentSize()
+                                .card()
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -375,33 +376,36 @@ fun DataPlanConfig(
                             }
                         }
 
-                        AnimatedVisibility(dialogs.appPicker, modifier = Modifier.fillMaxWidth()) {
+                        SlideAnimatedVisibility(dialogs.appPicker, modifier = Modifier.fillMaxWidth()) {
                             val textFieldState = rememberTextFieldState()
                             val searchResults by produceState<List<DataUID>>(initialValue = includedApps, textFieldState.text) {
                                 value = includedApps.search(textFieldState.text.toString(), context)
                             }
 
-                            Column(
-                                modifier = Modifier.padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                HorizontalDivider()
-                                AppSelector(searchResults, Modifier.fillMaxWidth()) { uid ->
-                                    viewModel.updatePlan {
-                                        it.copy(excludedApps = it.excludedApps +
-                                            (includedApps
-                                                .map { app -> app.uid }
-                                                .filter { app -> app == uid })
+                            Column {
+                                Spacer(Modifier.fillMaxWidth().height(4.dp))
+                                Column(
+                                    modifier = Modifier.card().padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    AppSelector(searchResults, Modifier.fillMaxWidth()) { uid ->
+                                        viewModel.updatePlan {
+                                            it.copy(
+                                                excludedApps = it.excludedApps +
+                                                    (includedApps
+                                                        .map { app -> app.uid }
+                                                        .filter { app -> app == uid })
+                                            )
+                                        }
+                                    }
+                                    Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                                        SearchField(
+                                            textFieldState = textFieldState,
+                                            placeholder = stringResource(R.string.search),
+                                            icon = R.drawable.search
                                         )
                                     }
-                                }
-                                Box(modifier = Modifier.padding(horizontal = 8.dp)) {
-                                    SearchField(
-                                        textFieldState = textFieldState,
-                                        placeholder = stringResource(R.string.search),
-                                        icon = R.drawable.search
-                                    )
                                 }
                             }
                         }
@@ -436,76 +440,100 @@ fun DataPlanConfig(
                         }
                     }
 
-                    SwitchPreference (
-                        title = stringResource(R.string.notification),
-                        summary = stringResource(R.string.plan_notification_description),
-                        icon = R.drawable.usage_notification,
-                        value = newPlan.notification && notificationPermission,
-                        onValueChanged = { enabled ->
-                            onNotificationValueChanged(
-                                enabled,
-                                PendingNotificationSetting.Foreground,
-                                viewModel::onForegroundNotificationValueChanged
-                            )
-                        },
-                    )
-                    SlideAnimatedVisibility(
-                        newPlan.notification &&
-                            notificationPermission &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
-                    ) {
-                        Row (
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SwitchPreference(
-                                modifier = Modifier.weight(1f),
-                                title = stringResource(R.string.live_notification),
-                                icon = R.drawable.app_badging,
-                                value = newPlan.liveNotification && notificationPermission,
-                                onValueChanged = { enabled ->
-                                    onNotificationValueChanged(
-                                        enabled,
-                                        PendingNotificationSetting.Live,
-                                        viewModel::onLiveNotificationValueChanged
-                                    )
-                                }
-                            )
-                            IconPreference(
-                                title = stringResource(R.string.help),
-                                icon = R.drawable.help,
-                                onClick = { openLink(activity, "https://github.com/leekleak/traffic-light/wiki/Troubleshooting#notifications") },
-                            )
-                        }
+                    val alerts = remember(context) {
+                        context.getSharedPreferences("package_alerts", android.content.Context.MODE_PRIVATE)
                     }
-                    SwitchPreference(
-                        title = stringResource(R.string.budget_overshoot_warning),
-                        summary = stringResource(R.string.budget_overshoot_warning_description),
-                        icon = R.drawable.warning,
-                        value = newPlan.budgetWarning && notificationPermission,
-                        enabled = newPlan.mainDataSize.byteValue > 0,
-                        onValueChanged = { enabled ->
-                            onNotificationValueChanged(
-                                enabled,
-                                PendingNotificationSetting.Budget,
-                                viewModel::onBudgetNotificationValueChanged
-                            )
+                    val alertKey = "enabled/" + newPlan.hashedSubscriberID
+                    var enabledForLine by remember(alertKey) { mutableStateOf(alerts.getBoolean(alertKey, true)) }
+                    SettingsCategoryColumn {
+                        SwitchPreference(
+                            title = stringResource(R.string.expiry_alerts),
+                            summary = stringResource(R.string.expiry_alerts_detail),
+                            value = enabledForLine && notificationPermission,
+                            onValueChanged = { enabled ->
+                                enabledForLine = enabled
+                                alerts.edit().putBoolean(alertKey, enabled).apply()
+                                if (enabled && !notificationPermission && Build.VERSION.SDK_INT >= 33) {
+                                    notificationPermissionCallback.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.notification),
+                            summary = stringResource(R.string.plan_notification_description),
+                            icon = R.drawable.usage_notification,
+                            value = newPlan.notification && notificationPermission,
+                            onValueChanged = { enabled ->
+                                onNotificationValueChanged(
+                                    enabled,
+                                    PendingNotificationSetting.Foreground,
+                                    viewModel::onForegroundNotificationValueChanged
+                                )
+                            },
+                        )
+                        SlideAnimatedVisibility(
+                            newPlan.notification &&
+                                    notificationPermission &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+                        ) {
+                            Row(
+                                modifier = Modifier.height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SwitchPreference(
+                                    modifier = Modifier.weight(1f),
+                                    title = stringResource(R.string.live_notification),
+                                    icon = R.drawable.app_badging,
+                                    value = newPlan.liveNotification && notificationPermission,
+                                    onValueChanged = { enabled ->
+                                        onNotificationValueChanged(
+                                            enabled,
+                                            PendingNotificationSetting.Live,
+                                            viewModel::onLiveNotificationValueChanged
+                                        )
+                                    }
+                                )
+                                IconPreference(
+                                    title = stringResource(R.string.help),
+                                    icon = R.drawable.help,
+                                    onClick = {
+                                        openLink(
+                                            activity,
+                                            "https://github.com/leekleak/traffic-light/wiki/Troubleshooting#notifications"
+                                        )
+                                    },
+                                )
+                            }
                         }
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.safety_status_warning),
-                        summary = stringResource(R.string.safety_status_warning_description),
-                        icon = R.drawable.shield,
-                        value = newPlan.safetyWarning && notificationPermission,
-                        enabled = newPlan.mainDataSize.byteValue > 0,
-                        onValueChanged = { enabled ->
-                            onNotificationValueChanged(
-                                enabled,
-                                PendingNotificationSetting.Safety,
-                                viewModel::onSafetyNotificationValueChanged
-                            )
-                        }
-                    )
+                        SwitchPreference(
+                            title = stringResource(R.string.budget_overshoot_warning),
+                            summary = stringResource(R.string.budget_overshoot_warning_description),
+                            icon = R.drawable.warning,
+                            value = newPlan.budgetWarning && notificationPermission,
+                            enabled = newPlan.mainDataSize.byteValue > 0,
+                            onValueChanged = { enabled ->
+                                onNotificationValueChanged(
+                                    enabled,
+                                    PendingNotificationSetting.Budget,
+                                    viewModel::onBudgetNotificationValueChanged
+                                )
+                            }
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.safety_status_warning),
+                            summary = stringResource(R.string.safety_status_warning_description),
+                            icon = R.drawable.shield,
+                            value = newPlan.safetyWarning && notificationPermission,
+                            enabled = newPlan.mainDataSize.byteValue > 0,
+                            onValueChanged = { enabled ->
+                                onNotificationValueChanged(
+                                    enabled,
+                                    PendingNotificationSetting.Safety,
+                                    viewModel::onSafetyNotificationValueChanged
+                                )
+                            }
+                        )
+                    }
                 }
                 categoryTitleSmall { stringResource(R.string.notes) }
                 item {
@@ -516,9 +544,9 @@ fun DataPlanConfig(
                     BasicTextField(
                         state = noteState,
                         modifier = Modifier
-                            .padding(vertical = 4.dp)
                             .fillMaxWidth()
-                            .card()
+                            .clip(MaterialTheme.shapes.large)
+                            .background(colorScheme.surfaceContainer)
                             .padding(12.dp),
                         textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
                         cursorBrush = SolidColor(colorScheme.onSurface),
@@ -537,7 +565,9 @@ fun DataPlanConfig(
                 categoryTitleSmall { stringResource(R.string.background) }
                 item {
                     LazyRow(
-                        modifier = Modifier.padding(vertical = 4.dp).card(),
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.large)
+                            .background(colorScheme.surfaceContainer),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(8.dp)
                     ) {
@@ -577,17 +607,13 @@ private fun LazyListScope.typeConfig(
 ) {
     item {
         val haptic = LocalHapticFeedback.current
-        Column(
-            modifier = Modifier
-                .padding(vertical = 4.dp)
-                .card()
-        ) {
+        SettingsCategoryColumn {
             val interval by remember(plan) { derivedStateOf { plan.interval } }
             val monthlyString = stringResource(R.string.monthly)
             val customString = stringResource(R.string.custom)
             val toggleButtonContainerColors = IconButtonDefaults.iconButtonColors(containerColor = colorScheme.surfaceContainerHighest)
             ButtonGroup(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
                 expandedRatio = 0.05f,
                 overflowIndicator = {},
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -667,9 +693,8 @@ private fun LazyListScope.typeConfig(
 
             AnimatedContent(interval) { currentInterval ->
                 if (currentInterval == TimeInterval.MONTH) {
-                    Column {
-                        SliderComponent(
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SliderPreference(
                             modifierLabelText = Modifier.width(46.dp),
                             title = stringResource(R.string.reset_day),
                             icon = R.drawable.history_2,
@@ -683,7 +708,6 @@ private fun LazyListScope.typeConfig(
                                 }
                             }
                         )
-                        HorizontalDivider()
                         SwitchPreference(
                             title = stringResource(R.string.rollover),
                             summary = stringResource(R.string.rollover_description),
@@ -783,7 +807,17 @@ private fun UsageInputPreference(
                     BasicTextField(
                         modifier = Modifier
                             .width(IntrinsicSize.Min)
-                            .height(IntrinsicSize.Min),
+                            .height(IntrinsicSize.Min)
+                            // Manually align text vertically because compose cannot be trusted to do
+                            // it without messing up
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val baseline = placeable[FirstBaseline]
+                                val capHeight = 22.sp.toPx() * 0.716f // digit height in Google Sans Flex
+                                val dy = if (baseline == AlignmentLine.Unspecified) 0
+                                         else (placeable.height / 2f - (baseline - capHeight / 2f)).roundToInt()
+                                layout(placeable.width, placeable.height) { placeable.place(0, dy) }
+                            },
                         state = textFieldState,
                         textStyle = TextStyle(
                             fontFamily = font,
@@ -827,7 +861,7 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
     val selectedTime = fromTimestamp(newPlan.startDate).toLocalTime()
 
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = newPlan.startDate,
+        initialSelectedDate = selectedDate,
         selectableDates = PastOrPresentSelectableDates
     )
 
@@ -841,9 +875,10 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
         onChange = { onChange(selectedDate, selectedTime, it) },
     )
 
-    fun currentMultiplier(): Int = textFieldState.text.toString().toIntOrNull() ?: 1
+    fun currentMultiplier(): Int = textFieldState.text.toString().toIntOrNull()?.takeIf { it > 0 } ?: newPlan.intervalMultiplier
 
     DateAndTimePicker(
+        modifier = Modifier.card(),
         selectedDate = selectedDate,
         selectedTime = selectedTime,
         datePickerState = datePickerState,
@@ -877,7 +912,7 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
                         modifier = Modifier.width(IntrinsicSize.Min),
                         state = textFieldState,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        inputTransformation = InputTransformation.maxLength(3),
+                        inputTransformation = InputTransformation.maxLengthReject(3),
                         textStyle = typography.titleMediumEmphasized.copy(colorScheme.onPrimary),
                         cursorBrush = SolidColor(colorScheme.onPrimary),
                     )
@@ -895,6 +930,7 @@ private fun CustomPlanSetup(newPlan: DataPlan, onChange: (date:LocalDate, time: 
 
 @Composable
 internal fun DateAndTimePicker(
+    modifier: Modifier = Modifier,
     selectedDate: LocalDate?,
     selectedTime: LocalTime?,
     datePickerState: DatePickerState,
@@ -908,7 +944,7 @@ internal fun DateAndTimePicker(
     var datePickerVisible by remember { mutableStateOf(false) }
     var timePickerVisible by remember { mutableStateOf(false) }
     LazyRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -919,7 +955,7 @@ internal fun DateAndTimePicker(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(painterResource(R.drawable.day), null)
-                    Text(stringResource(R.string.day))
+                    Text(stringResource(R.string.date))
                 }
                 Button(
                     shape = MaterialTheme.shapes.medium,
@@ -1057,13 +1093,15 @@ fun AppSelector(
 @Composable
 fun BackgroundSelector(i: Int, newPlan: DataPlan, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val selected = newPlan.uiBackground == i
+    val borderColor by animateColorAsState(if (selected) colorScheme.primary else colorScheme.primaryContainer)
     Box(
         modifier = Modifier
             .width(192.dp)
             .height(128.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(colorScheme.background)
-            .border(1.dp, colorScheme.primaryContainer, MaterialTheme.shapes.medium)
+            .border(1.dp, borderColor, MaterialTheme.shapes.medium)
             .clickable {
                 onClick()
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -1084,9 +1122,11 @@ fun BackgroundSelector(i: Int, newPlan: DataPlan, onClick: () -> Unit) {
             modifier = Modifier
                 .padding(8.dp)
                 .align(Alignment.TopEnd),
-            visible = newPlan.uiBackground == i,
-            enter = fadeIn(tween()) + scaleIn(),
-            exit = fadeOut(tween()) + scaleOut()
+            visible = selected,
+            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                scaleOut(MaterialTheme.motionScheme.fastSpatialSpec())
         ) {
             Icon (
                 painter = painterResource(R.drawable.checkmark),
@@ -1110,7 +1150,7 @@ fun PlanSizeConfig(
             .fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val shape = wifiShape().toPath()
+        val shape = randomRoundShape().toPath()
         val shapeSizeBase = 172.dp.px
         val shapeColor = colorScheme.primaryContainer
         val scale = remember { Animatable(0f) }
@@ -1128,11 +1168,11 @@ fun PlanSizeConfig(
 
         val formatter = remember { DecimalFormat("0.###") }
         val numberFormat = remember { NumberFormat.getInstance() }
-        val fieldState = rememberTextFieldState()
+        val fieldState = rememberTextFieldState("0")
 
         LaunchedEffect(size) {
             val formatted = formatter.format(size)
-            if (fieldState.text.toString() != formatted) {
+            if (fieldState.text.toString() == "0" && fieldState.text.toString() != formatted) {
                 fieldState.setTextAndPlaceCursorAtEnd(formatted)
             }
         }
@@ -1184,7 +1224,7 @@ fun PlanSizeConfig(
                         } else if (newText.length > 1 && newText.startsWith("0") && !newText.contains(".")) {
                             replace(0, 1, "")
                         }
-                    }.maxLength(5),
+                    }.maxLengthReject(5),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number
                     ),
@@ -1251,20 +1291,25 @@ private fun ExtrasConfig(
 
     val extrasWithAdd = newPlan.extras.map { it as Any? } + listOf(null)
     Column(
-        modifier = Modifier.padding(horizontal = 4.dp).padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        extrasWithAdd.chunked(2).forEach { chunk ->
+        extrasWithAdd.chunked(2).forEachIndexed { rowIndex, chunk ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                chunk.forEach { extra ->
+                chunk.forEachIndexed { columnIndex, extra ->
+                    val shape = gridItemShape(
+                        index = rowIndex * 2 + columnIndex,
+                        count = extrasWithAdd.size,
+                        columns = 2,
+                        hasNeighborAbove = true,
+                    )
                     if (extra is DataPlanExtra) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(MaterialTheme.shapes.small)
+                                .clip(shape)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     extraPendingDeletion = extra
@@ -1273,12 +1318,10 @@ private fun ExtrasConfig(
                             ExtraGraph(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        colorScheme.surface,
-                                        MaterialTheme.shapes.small
-                                    ),
+                                    .background(colorScheme.surfaceContainer, shape),
                                 extra = extra,
-                                showOnlyMax = false
+                                showOnlyMax = false,
+                                shape = shape,
                             )
                         }
                     } else {
@@ -1294,8 +1337,8 @@ private fun ExtrasConfig(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(128.dp)
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(colorScheme.surface)
+                                .clip(shape)
+                                .background(colorScheme.surfaceContainer)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     onShowAddExtraDialogChange(true)
@@ -1365,13 +1408,17 @@ private fun AddExtraDialog(
     val expiryError = if (expiryDate <= startDate) R.string.invalid_extra_expiry else null
     val isValid = amountError == null && (weekendBonus || usageError == null) && expiryError == null
 
-    val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = startDate)
+    val startDatePickerState = rememberDatePickerState(
+        initialSelectedDate = fromTimestamp(startDate).toLocalDate()
+    )
     val startTimePickerState = rememberTimePickerState(
         initialHour = fromTimestamp(startDate).hour,
         initialMinute = fromTimestamp(startDate).minute
     )
 
-    val expiryDatePickerState = rememberDatePickerState(initialSelectedDateMillis = expiryDate)
+    val expiryDatePickerState = rememberDatePickerState(
+        initialSelectedDate = fromTimestamp(expiryDate).toLocalDate()
+    )
     val expiryTimePickerState = rememberTimePickerState(
         initialHour = fromTimestamp(expiryDate).hour,
         initialMinute = fromTimestamp(expiryDate).minute
@@ -1425,8 +1472,8 @@ private fun AddExtraDialog(
                     state = amountState,
                     modifier = Modifier
                         .weight(1f)
-                        .card()
-                        .background(colorScheme.background)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(colorScheme.surfaceContainerHigh)
                         .padding(8.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     textStyle = typography.bodyLarge.copy(color = colorScheme.onSurface),
@@ -1538,7 +1585,7 @@ private fun AddExtraDialog(
 
 object PastOrPresentSelectableDates: SelectableDates {
     override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-        return utcTimeMillis <= System.currentTimeMillis()
+        return Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() <= LocalDate.now()
     }
 
     override fun isSelectableYear(year: Int): Boolean {

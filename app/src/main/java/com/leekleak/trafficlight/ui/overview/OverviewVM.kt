@@ -28,6 +28,7 @@ data class OverviewUiState(
     val topApps: List<AppUsage> = emptyList(),
     val plans: List<DataPlan> = emptyList(),
     val planSnapshots: Map<DataPlan, DataPlanSnapshot?> = emptyMap(),
+    val hintDismissed: Boolean = true,
 )
 
 class OverviewVM(
@@ -37,6 +38,7 @@ class OverviewVM(
 ) : ViewModel() {
     private val overviewLogic = OverviewLogic(networkUsageManager)
     private val refreshTrigger = MutableStateFlow(0)
+    private var initialLoadFresh = true
 
     val uiState: State<OverviewUiState> = transform(
         initialValue = OverviewUiState(),
@@ -59,6 +61,7 @@ class OverviewVM(
         }
         val plans by dataPlanManager.activePlans.collectAsState(emptyList())
         val snapshots by dataPlanManager.snapshots.collectAsState()
+        val hintDismissed by appPreferenceRepo.overviewHintDismissed.collectAsState(true)
 
         OverviewUiState(
             query = query,
@@ -68,10 +71,15 @@ class OverviewVM(
             topApps = topApps,
             plans = plans,
             planSnapshots = plans.associateWith { snapshots[it.hashedSubscriberID] },
+            hintDismissed = hintDismissed,
         )
     }
 
     fun refresh() {
+        if (initialLoadFresh) { // Without this it may flicker on open
+            initialLoadFresh = false
+            return
+        }
         refreshTrigger.value += 1
     }
 
@@ -84,6 +92,12 @@ class OverviewVM(
     fun setRange(range: OverviewRange) {
         viewModelScope.launch {
             appPreferenceRepo.setOverviewRange(range)
+        }
+    }
+
+    fun dismissHint() {
+        viewModelScope.launch {
+            appPreferenceRepo.setOverviewHintDismissed(true)
         }
     }
 

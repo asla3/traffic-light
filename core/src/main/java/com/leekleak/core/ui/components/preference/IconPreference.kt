@@ -10,10 +10,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.leekleak.core.ui.theme.card
+import com.leekleak.core.util.enabledAlpha
 
 @Composable
 fun IconPreference(
@@ -24,14 +24,13 @@ fun IconPreference(
 ) {
     Box(
         modifier = Modifier
-            .width(52.dp)
+            .width(64.dp)
             .fillMaxHeight()
-            .padding(vertical = 4.dp)
             .card()
             .clickable(enabled = enabled) { onClick.invoke() }
     ) {
         Icon(
-            modifier = Modifier.align(Alignment.Center).alpha(if (enabled) 1f else 0.38f),
+            modifier = Modifier.align(Alignment.Center).enabledAlpha(enabled),
             painter = painterResource(icon),
             contentDescription = title
         )

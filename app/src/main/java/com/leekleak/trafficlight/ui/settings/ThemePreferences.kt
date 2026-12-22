@@ -37,10 +37,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.leekleak.core.R
-import com.leekleak.core.charts.GraphTheme
+import com.leekleak.core.charts.ShapeHelper
 import com.leekleak.core.ui.components.CategoryTitleSmallText
 import com.leekleak.core.ui.theme.Theme
-import com.leekleak.core.ui.theme.card
 import com.leekleak.core.util.px
 import kotlinx.coroutines.launch
 
@@ -61,10 +60,11 @@ fun ThemePreferenceContainer(
                 .clip(MaterialTheme.shapes.large)
                 .width(IntrinsicSize.Max)
                 .background(colorScheme.surface)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(8.dp)
+                .clip(MaterialTheme.shapes.large),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ThemePreference(themeLight, themeLight == currentTheme) { onThemeChanged(themeLight) }
                 ThemePreference(themeDark, themeDark == currentTheme) { onThemeChanged(themeDark) }
             }
@@ -82,8 +82,8 @@ fun ThemePreference(theme: Theme, enabled: Boolean, onClick: () -> Unit) {
     val cornerRadius = remember { Animatable(radiusSmall) }
     val rotation = remember { Animatable(0f) }
 
-    val shape1 = GraphTheme.wifiShape().toPath()
-    val shape2 = GraphTheme.cellularShape().toPath()
+    val shape1 = ShapeHelper.randomRoundShape().toPath()
+    val shape2 = ShapeHelper.randomSquareShape().toPath()
     val iconScaleSmall = 42.dp.px
     val iconScaleBig = 48.dp.px
     val iconScale = remember { Animatable(iconScaleSmall) }
@@ -122,7 +122,8 @@ fun ThemePreference(theme: Theme, enabled: Boolean, onClick: () -> Unit) {
     }
     Column (
         Modifier
-            .card()
+            .clip(MaterialTheme.shapes.small)
+            .background(colorScheme.surfaceContainer)
             .clickable(onClick = {
                 scope.launch { haptic.performHapticFeedback(HapticFeedbackType.ToggleOn) }
                 onClick()
@@ -184,8 +185,8 @@ fun ThemeAutoPreference(theme: Theme, enabled: Boolean, onClick: () -> Unit) {
     val cornerRadius = remember { Animatable(radiusSmall) }
     val rotation = remember { Animatable(-15f) }
 
-    val shape1 = GraphTheme.wifiShape().toPath()
-    val shape2 = GraphTheme.cellularShape().toPath()
+    val shape1 = ShapeHelper.randomRoundShape().toPath()
+    val shape2 = ShapeHelper.randomSquareShape().toPath()
     val iconScaleSmall = 42.dp.px
     val iconScaleBig = 48.dp.px
     val iconScale = remember { Animatable(iconScaleSmall) }
@@ -222,7 +223,8 @@ fun ThemeAutoPreference(theme: Theme, enabled: Boolean, onClick: () -> Unit) {
     }
     Box(
         modifier = Modifier
-            .card()
+            .clip(MaterialTheme.shapes.small)
+            .background(colorScheme.surfaceContainer)
             .clickable(onClick = {
                 scope.launch { haptic.performHapticFeedback(HapticFeedbackType.ToggleOn) }
                 onClick()

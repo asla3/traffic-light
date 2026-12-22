@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,6 +14,9 @@ import com.leekleak.core.util.valueOfOrNull
 import com.leekleak.trafficlight.ui.overview.OverviewRange
 import com.leekleak.trafficlight.ui.tools.notification.NotificationAccent
 import com.leekleak.trafficlight.ui.tools.notification.SpeedNotificationType
+import com.leekleak.trafficlight.ui.tools.overlay.DEFAULT_OVERLAY_SPACING
+import com.leekleak.trafficlight.ui.tools.overlay.GraphOverlaySize
+import com.leekleak.trafficlight.ui.tools.overlay.OverlayType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,6 +67,42 @@ class AppPreferenceRepo (
     val overlay: Flow<Boolean> = data.map { it[OVERLAY] ?: false }.distinctUntilChanged()
     suspend fun setOverlay(value: Boolean) = dataStore.edit { it[OVERLAY] = value }
 
+    val overlayType: Flow<OverlayType> = data
+        .map { prefs -> prefs[OVERLAY_TYPE]?.let { valueOfOrNull<OverlayType>(it) } ?: OverlayType.Graph }
+        .distinctUntilChanged()
+    suspend fun setOverlayType(value: OverlayType) = dataStore.edit { it[OVERLAY_TYPE] = value.name }
+
+    val overlayGraphSize: Flow<GraphOverlaySize> = data
+        .map { prefs -> prefs[OVERLAY_GRAPH_SIZE]?.let { valueOfOrNull<GraphOverlaySize>(it) } ?: GraphOverlaySize.Medium }
+        .distinctUntilChanged()
+    suspend fun setOverlayGraphSize(value: GraphOverlaySize) = dataStore.edit { it[OVERLAY_GRAPH_SIZE] = value.name }
+
+    val overlayPortraitOnly: Flow<Boolean> = data.map { it[OVERLAY_PORTRAIT_ONLY] ?: false }.distinctUntilChanged()
+    suspend fun setOverlayPortraitOnly(value: Boolean) = dataStore.edit { it[OVERLAY_PORTRAIT_ONLY] = value }
+
+    val overlaySpacing: Flow<Int> = data.map { it[OVERLAY_SPACING] ?: DEFAULT_OVERLAY_SPACING }.distinctUntilChanged()
+    suspend fun setOverlaySpacing(value: Int) = dataStore.edit { it[OVERLAY_SPACING] = value }
+
+    val overlaySlim: Flow<Boolean> = data.map { it[OVERLAY_SLIM] ?: false }.distinctUntilChanged()
+    suspend fun setOverlaySlim(value: Boolean) = dataStore.edit { it[OVERLAY_SLIM] = value }
+
+    /** X is the offset from the horizontal center of the screen, Y is the offset from the top. */
+    val overlayPosition: Flow<Pair<Int, Int>?> = data
+        .map { prefs ->
+            val x = prefs[OVERLAY_X]
+            val y = prefs[OVERLAY_Y]
+            if (x != null && y != null) x to y else null
+        }
+        .distinctUntilChanged()
+    suspend fun setOverlayPosition(x: Int, y: Int) = dataStore.edit {
+        it[OVERLAY_X] = x
+        it[OVERLAY_Y] = y
+    }
+    suspend fun resetOverlayPosition() = dataStore.edit {
+        it.remove(OVERLAY_X)
+        it.remove(OVERLAY_Y)
+    }
+
     val speedThreshold: Flow<Boolean> = data.map { it[SPEED_THRESHOLD] ?: false }.distinctUntilChanged()
     suspend fun setSpeedThreshold(value: Boolean) = dataStore.edit { it[SPEED_THRESHOLD] = value }
 
@@ -94,11 +134,21 @@ class AppPreferenceRepo (
     val overviewRange: Flow<OverviewRange> = data.map { prefs -> prefs[OVERVIEW_RANGE]?.let { valueOfOrNull<OverviewRange>(it) } ?: OverviewRange.Today }.distinctUntilChanged()
     suspend fun setOverviewRange(value: OverviewRange) = dataStore.edit { it[OVERVIEW_RANGE] = value.name }
 
+    val overviewHintDismissed: Flow<Boolean> = data.map { it[OVERVIEW_HINT_DISMISSED] ?: false }.distinctUntilChanged()
+    suspend fun setOverviewHintDismissed(value: Boolean) = dataStore.edit { it[OVERVIEW_HINT_DISMISSED] = value }
+
     private companion object {
         private val NOTIFICATION = booleanPreferencesKey("notification")
         private val NOTIFICATION_TYPE = stringPreferencesKey("notification_type")
         private val NOTIFICATION_ACCENT = stringPreferencesKey("notification_accent")
         private val OVERLAY = booleanPreferencesKey("overlay")
+        private val OVERLAY_TYPE = stringPreferencesKey("overlay_type")
+        private val OVERLAY_GRAPH_SIZE = stringPreferencesKey("overlay_graph_size")
+        private val OVERLAY_PORTRAIT_ONLY = booleanPreferencesKey("overlay_portrait_only")
+        private val OVERLAY_SPACING = intPreferencesKey("overlay_spacing")
+        private val OVERLAY_SLIM = booleanPreferencesKey("overlay_slim")
+        private val OVERLAY_X = intPreferencesKey("overlay_center_x")
+        private val OVERLAY_Y = intPreferencesKey("overlay_y")
         private val MODE_AOD = booleanPreferencesKey("mode_aod")
         private val SPEED_BITS = booleanPreferencesKey("speed_bits")
         private val FORCE_FALLBACK = booleanPreferencesKey("force_fallback")
@@ -111,5 +161,6 @@ class AppPreferenceRepo (
         private val SHIZUKU_PERMISSION_GRANTED = booleanPreferencesKey("shizuku_tracking")
         private val OVERVIEW_DATA_TYPE = stringPreferencesKey("overview_data_type")
         private val OVERVIEW_RANGE = stringPreferencesKey("overview_range")
+        private val OVERVIEW_HINT_DISMISSED = booleanPreferencesKey("overview_hint_dismissed")
     }
 }

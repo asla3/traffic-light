@@ -82,10 +82,13 @@ class PlanNotification(
                 if (dataPlan.liveNotification) {
                     buildForChannel(NOTIFICATION_CHANNEL_ID, promoted = true)
                 } else {
-                    notificationBuilder
+                    buildForChannel(NOTIFICATION_CHANNEL_ID)
                 }
             )
             .apply {
+                if (dataPlan.manualActivation && !dataPlan.isMainActive(now)) {
+                    addAction(0, context.getString(R.string.package_now), PackageAlerts.startIntent(context, dataPlan))
+                }
                 if (!dataPlan.liveNotification) {
                     setSmallIcon(notificationIconHelper.createIcon(speed, unit))
                     setShowWhen(false)
