@@ -102,3 +102,28 @@ jobs:
           git merge --no-ff -m "Merge upstream Traffic Light $UPSTREAM" "$UPSTREAM"
           test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
           git push origin HEAD:refs/heads/manual-data-plans
+
+  report:
+    needs: [build, update]
+    if: always() && (needs.build.result == 'failure' || needs.update.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.build.result }}
+          UPDATE: ${{ needs.update.result }}
+        run: |
+          set -eu
+          title="Traffic Light automatic update failed"
+          link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="Latest attempt: [workflow log]($link). Merge check, tests and APK build: $BUILD. Branch update: $UPDATE. Check the failed step and run summary for conflicts or build errors."
+          api="repos/$GITHUB_REPOSITORY/issues"
+          number=$(gh api --paginate "$api?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[] | select(.title=="Traffic Light automatic update failed" and .pull_request==null) | .number' | head -1)
+          if [[ -n "$number" ]]; then
+            gh api -X PATCH "$api/$number" -f body="$body" --silent
+          else
+            gh api -X POST "$api" -f title="$title" -f body="$body" --silent
+          fi
