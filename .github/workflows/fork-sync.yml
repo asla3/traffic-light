@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     outputs:
+      source: ${{ steps.prepare.outputs.source }}
       merge: ${{ steps.prepare.outputs.merge }}
       base: ${{ steps.prepare.outputs.base }}
       upstream: ${{ steps.prepare.outputs.upstream }}
@@ -40,9 +41,16 @@ jobs:
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           if git merge-base --is-ancestor "$upstream" HEAD; then
-            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-              count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=traffic-light-full-$(git rev-parse 'HEAD^{tree}')" --jq '[.artifacts[] | select(.expired == false)] | length')
-              if [[ "$count" -gt 0 ]]; then exit 0; fi
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+              tag="traffic-light-$base"
+              if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq 'select(.isDraft == false) | .assets[].name' | grep -Fxq Traffic-Light-Full.apk; then
+                exit 0
+              fi
+              if [[ "$base" == 41655af0c73a864102b1c96a0757a8078d0fc9fc ]] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17606919724" --jq .expired | grep -qx false; then
+                echo "source=51199696435" >> "$GITHUB_OUTPUT"
+                echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
           else
             git config user.name 'github-actions[bot]'
@@ -55,6 +63,7 @@ jobs:
             echo "merge=yes" >> "$GITHUB_OUTPUT"
           fi
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          echo "source=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "build=yes" >> "$GITHUB_OUTPUT"
       - if: steps.prepare.outputs.build == 'yes'
         run: git submodule update --init --recursive
@@ -103,9 +112,43 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
           git push origin HEAD:refs/heads/manual-data-plans
 
-  report:
+  publish:
     needs: [build, update]
-    if: always() && (needs.build.result == 'failure' || needs.update.result == 'failure')
+    if: always() && !cancelled() && needs.build.result == 'success' && needs.build.outputs.source != '' && (needs.update.result == 'success' || (needs.build.outputs.merge != 'yes' && needs.update.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish tested APK on the exact custom commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: ${{ needs.build.outputs.source }}
+          TREE: ${{ needs.build.outputs.tree }}
+        run: |
+          set -euo pipefail
+          read -r target actual < <(gh api "repos/$GH_REPO/commits/manual-data-plans" --jq '[.sha,.commit.tree.sha] | @tsv')
+          test "$actual" = "$TREE"
+          tag="traffic-light-$target"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="$tag-$GITHUB_RUN_ID"; fi
+          gh run download "$SOURCE" -n "traffic-light-full-$TREE" -D apk
+          files=(apk/*.apk)
+          test "${#files[@]}" = 1
+          test -s "${files[0]}"
+          mv "${files[0]}" Traffic-Light-Full.apk
+          sha=$(sha256sum Traffic-Light-Full.apk | cut -d ' ' -f1)
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$target" --draft --title "Traffic Light Full · ${target:0:8} · $SOURCE" --notes "Full debug build with manual plans. Debug signatures can change between builds. Back up your settings before reinstalling. SHA-256: $sha"
+          fi
+          if [[ $(gh release view "$tag" --json isDraft -q .isDraft) == true ]]; then
+            gh release upload "$tag" Traffic-Light-Full.apk --clobber
+            gh release edit "$tag" --draft=false --latest
+          fi
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx Traffic-Light-Full.apk
+  report:
+    needs: [build, update, publish]
+    if: always() && (needs.build.result == 'failure' || needs.update.result == 'failure' || needs.publish.result == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -114,12 +157,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
           UPDATE: ${{ needs.update.result }}
         run: |
           set -eu
           title="Traffic Light automatic update failed"
           link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body="Latest attempt: [workflow log]($link). Merge check, tests and APK build: $BUILD. Branch update: $UPDATE. Check the failed step and run summary for conflicts or build errors."
+          body="Latest attempt: [workflow log]($link). Merge check, tests and APK build: $BUILD. Branch update: $UPDATE. Release: $PUBLISH. Check the failed step and run summary for conflicts or build errors."
           api="repos/$GITHUB_REPOSITORY/issues"
           number=$(gh api --paginate "$api?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[] | select(.title=="Traffic Light automatic update failed" and .pull_request==null) | .number' | head -1)
           if [[ -n "$number" ]]; then
