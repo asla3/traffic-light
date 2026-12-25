@@ -42,13 +42,8 @@ jobs:
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           if git merge-base --is-ancestor "$upstream" HEAD; then
             if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
-              tag="traffic-light-$base"
+              tag="traffic-light-signed-$base"
               if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq 'select(.isDraft == false) | .assets[].name' | grep -Fxq Traffic-Light-Full.apk; then
-                exit 0
-              fi
-              if [[ "$base" == 41655af0c73a864102b1c96a0757a8078d0fc9fc ]] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17606919724" --jq .expired | grep -qx false; then
-                echo "source=51199696435" >> "$GITHUB_OUTPUT"
-                echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
@@ -65,6 +60,15 @@ jobs:
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
           echo "source=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "build=yes" >> "$GITHUB_OUTPUT"
+      - name: Require permanent signing configuration
+        if: steps.prepare.outputs.build == 'yes'
+        env:
+          SIGNING_READY: ${{ secrets.TRAFFIC_LIGHT_SIGNING != '' && vars.TRAFFIC_LIGHT_CERT_SHA256 != '' }}
+        run: |
+          if [[ "$SIGNING_READY" != "true" ]]; then
+            echo "::error::Set up the permanent fork signing key before building. See scripts/setup-fork-signing.ps1 on main."
+            exit 1
+          fi
       - if: steps.prepare.outputs.build == 'yes'
         run: git submodule update --init --recursive
       - uses: actions/setup-java@v6
@@ -120,7 +124,14 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Publish tested APK on the exact custom commit
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "build-tools;35.0.0"
+      - name: Download APK and validate tested source
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -130,16 +141,56 @@ jobs:
           set -euo pipefail
           read -r target actual < <(gh api "repos/$GH_REPO/commits/manual-data-plans" --jq '[.sha,.commit.tree.sha] | @tsv')
           test "$actual" = "$TREE"
-          tag="traffic-light-$target"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="$tag-$GITHUB_RUN_ID"; fi
           gh run download "$SOURCE" -n "traffic-light-full-$TREE" -D apk
           files=(apk/*.apk)
           test "${#files[@]}" = 1
           test -s "${files[0]}"
-          mv "${files[0]}" Traffic-Light-Full.apk
+          mv "${files[0]}" tested.apk
+
+      # No upstream checkout, Gradle script or other untrusted build code runs in
+      # this job with access to the private signing key.
+      - name: Sign with the permanent fork certificate
+        env:
+          SIGNING_CONFIG: ${{ secrets.TRAFFIC_LIGHT_SIGNING }}
+          EXPECTED_CERT: ${{ vars.TRAFFIC_LIGHT_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile=$(mktemp "$RUNNER_TEMP/traffic-light.XXXXXX.p12")
+          trap 'rm -f "$keyfile"' EXIT
+          test -n "$SIGNING_CONFIG"
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
+          printf '%s' "$SIGNING_CONFIG" | jq -er '.keystore' | base64 --decode > "$keyfile"
+          export APK_SIGNING_PASSWORD
+          APK_SIGNING_PASSWORD=$(printf '%s' "$SIGNING_CONFIG" | jq -er '.password')
+          test -n "$APK_SIGNING_PASSWORD"
+          unset SIGNING_CONFIG
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias traffic-light \
+            --ks-pass env:APK_SIGNING_PASSWORD --key-pass env:APK_SIGNING_PASSWORD \
+            --out Traffic-Light-Full.apk tested.apk
+          unset APK_SIGNING_PASSWORD
+          verification=$("$signer" verify --verbose --print-certs Traffic-Light-Full.apk)
+          echo "$verification"
+          actual_cert=$(printf '%s\n' "$verification" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$/\1/p')
+          test "${actual_cert,,}" = "${EXPECTED_CERT,,}"
+
+      - name: Publish verified signed APK on the exact custom commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: ${{ needs.build.outputs.source }}
+          TREE: ${{ needs.build.outputs.tree }}
+          CERT: ${{ vars.TRAFFIC_LIGHT_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          read -r target actual < <(gh api "repos/$GH_REPO/commits/manual-data-plans" --jq '[.sha,.commit.tree.sha] | @tsv')
+          test "$actual" = "$TREE"
+          tag="traffic-light-signed-$target"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="$tag-$GITHUB_RUN_ID"; fi
           sha=$(sha256sum Traffic-Light-Full.apk | cut -d ' ' -f1)
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$target" --draft --title "Traffic Light Full · ${target:0:8} · $SOURCE" --notes "Full debug build with manual plans. Debug signatures can change between builds. Back up your settings before reinstalling. SHA-256: $sha"
+            gh release create "$tag" --target "$target" --draft --title "Traffic Light Full · signed · ${target:0:8} · $SOURCE" --notes "Full debug variant with manual plans, signed with the permanent fork certificate. Package ID unchanged. If upgrading from an older temporary debug signature, back up settings before a one-time reinstall. Future updates retain this certificate. Certificate SHA-256: $CERT. APK SHA-256: $sha"
           fi
           if [[ $(gh release view "$tag" --json isDraft -q .isDraft) == true ]]; then
             gh release upload "$tag" Traffic-Light-Full.apk --clobber
