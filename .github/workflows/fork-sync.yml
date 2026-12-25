@@ -158,12 +158,25 @@ jobs:
           umask 077
           keyfile=$(mktemp "$RUNNER_TEMP/traffic-light.XXXXXX.p12")
           trap 'rm -f "$keyfile"' EXIT
-          test -n "$SIGNING_CONFIG"
-          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
-          printf '%s' "$SIGNING_CONFIG" | jq -er '.keystore' | base64 --decode > "$keyfile"
+          if [[ -z "$SIGNING_CONFIG" ]]; then
+            echo "::error::The permanent signing secret is missing."
+            exit 1
+          fi
+          EXPECTED_CERT=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]')
+          if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::TRAFFIC_LIGHT_CERT_SHA256 must contain exactly 64 hexadecimal characters (whitespace is ignored)."
+            exit 1
+          fi
+          if ! (printf '%s' "$SIGNING_CONFIG" | jq -er '.keystore' | base64 --decode > "$keyfile") 2>/dev/null; then
+            echo "::error::The signing secret is not a valid keystore configuration."
+            exit 1
+          fi
           export APK_SIGNING_PASSWORD
-          APK_SIGNING_PASSWORD=$(printf '%s' "$SIGNING_CONFIG" | jq -er '.password')
-          test -n "$APK_SIGNING_PASSWORD"
+          if ! APK_SIGNING_PASSWORD=$(printf '%s' "$SIGNING_CONFIG" | jq -er '.password' 2>/dev/null) || [[ -z "$APK_SIGNING_PASSWORD" ]]; then
+            echo "::error::The signing secret has no valid password."
+            exit 1
+          fi
+          echo "::add-mask::$APK_SIGNING_PASSWORD"
           unset SIGNING_CONFIG
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$signer" sign --ks "$keyfile" --ks-type PKCS12 \
@@ -173,7 +186,11 @@ jobs:
           verification=$("$signer" verify --verbose --print-certs Traffic-Light-Full.apk)
           echo "$verification"
           actual_cert=$(printf '%s\n' "$verification" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$/\1/p')
-          test "${actual_cert,,}" = "${EXPECTED_CERT,,}"
+          if [[ "${actual_cert,,}" != "${EXPECTED_CERT,,}" ]]; then
+            echo "::error::APK certificate does not match the pinned fork certificate. Publication blocked."
+            exit 1
+          fi
+          echo "Permanent signing certificate verified."
 
       - name: Publish verified signed APK on the exact custom commit
         env:
@@ -188,6 +205,7 @@ jobs:
           test "$actual" = "$TREE"
           tag="traffic-light-signed-$target"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="$tag-$GITHUB_RUN_ID"; fi
+          CERT=$(printf '%s' "$CERT" | tr -d '[:space:]')
           sha=$(sha256sum Traffic-Light-Full.apk | cut -d ' ' -f1)
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$target" --draft --title "Traffic Light Full · signed · ${target:0:8} · $SOURCE" --notes "Full debug variant with manual plans, signed with the permanent fork certificate. Package ID unchanged. If upgrading from an older temporary debug signature, back up settings before a one-time reinstall. Future updates retain this certificate. Certificate SHA-256: $CERT. APK SHA-256: $sha"
