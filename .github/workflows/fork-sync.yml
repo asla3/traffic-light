@@ -166,7 +166,7 @@ jobs:
           test -n "$APK_SIGNING_PASSWORD"
           unset SIGNING_CONFIG
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias traffic-light \
+          "$signer" sign --ks "$keyfile" --ks-type PKCS12 \
             --ks-pass env:APK_SIGNING_PASSWORD --key-pass env:APK_SIGNING_PASSWORD \
             --out Traffic-Light-Full.apk tested.apk
           unset APK_SIGNING_PASSWORD
