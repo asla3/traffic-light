@@ -1,11 +1,11 @@
 package com.leekleak.trafficlight.ui.plans
 
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,16 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,18 +69,16 @@ import com.leekleak.core.ui.components.ShizukuStoppedTag
 import com.leekleak.core.ui.components.TrendCard
 import com.leekleak.core.ui.components.gridItemShape
 import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
-import com.leekleak.core.ui.navigation.isWidescreenWindow
+import com.leekleak.core.ui.navigation.useTwoPaneLayout
 import com.leekleak.core.ui.theme.LocalSizeMetric
-import com.leekleak.core.util.toTimestamp
+import com.leekleak.core.util.DataSize
 import com.leekleak.trafficlight.charts.ActivityDay
 import com.leekleak.trafficlight.charts.ActivityGraph
 import com.leekleak.trafficlight.charts.AppGraph
 import com.leekleak.trafficlight.charts.ExtraGraph
 import com.leekleak.trafficlight.database.AppUsage
 import com.leekleak.trafficlight.database.DataPlan
-import com.leekleak.trafficlight.database.DataPlanExtra
 import com.leekleak.trafficlight.database.DataPlanSnapshot
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @Composable
@@ -96,29 +88,17 @@ fun DataPlans(
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
     goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan, Long?) -> Unit,
-    endManualPlan: (DataPlan) -> Unit,
-    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
-    activationErrors: Flow<Unit>,
     refresh: () -> Unit,
+    insights: LazyListScope.(PaddingValues) -> Unit = { padding ->
+        dataPlanInsights(uiState, goToPlanConfig, padding)
+    },
+    overlay: @Composable BoxScope.(PaddingValues) -> Unit = {},
 ) {
     LifecycleResumeEffect(Unit) {
         refresh()
         onPauseOrDispose {}
     }
 
-    var budgetOpen by rememberSaveable { mutableStateOf(false) }
-    val selected = uiState.selectedPlan
-    val deadline = if (selected != null && selected.manualActivation && selected.startDate > 0L)
-        selected.getStartDate(true) else null
-    var expired by remember(deadline) { mutableStateOf(false) }
-    LaunchedEffect(deadline) {
-        if (deadline != null) {
-            kotlinx.coroutines.delay((deadline.toTimestamp() - System.currentTimeMillis()).coerceAtLeast(0L))
-            expired = true
-        }
-    }
-    val displayState = uiState.copy(mainExpired = expired, showBudget = budgetOpen && !expired, changeSection = { budgetOpen = it })
     val initialSelectionApplied = rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uiState.activePlans, initialPlanHash) {
         if (initialSelectionApplied.value || initialPlanHash == null) return@LaunchedEffect
@@ -128,13 +108,8 @@ fun DataPlans(
         selectDataPlan(plan)
     }
 
-    val isWidescreen = isWidescreenWindow()
+    val twoPane = useTwoPaneLayout()
 
-    val snackbar = remember { SnackbarHostState() }
-    val activationError = stringResource(R.string.plan_activation_error)
-    LaunchedEffect(activationErrors) {
-        activationErrors.collect { snackbar.showSnackbar(activationError) }
-    }
     HazeScaffold(
         title = stringResource(R.string.data_plans),
         scrollState = null,
@@ -145,34 +120,25 @@ fun DataPlans(
         },
     ) { paddingValues ->
         Box(Modifier.fillMaxSize()) {
-            if (isWidescreen) {
+            if (twoPane) {
                 DataPlansTwoPane(
                     paddingValues = paddingValues,
-                    uiState = displayState,
+                    uiState = uiState,
                     selectDataPlan = selectDataPlan,
                     grantShizuku = grantShizuku,
-                    goToPlanConfig = goToPlanConfig,
-                    startManualPlan = startManualPlan,
-                    endManualPlan = endManualPlan,
-                    startWeekendBonus = startWeekendBonus,
+                    insights = insights,
                 )
             } else {
                 DataPlansSinglePane(
                     paddingValues = paddingValues,
                     initialPlanHash = initialPlanHash,
-                    uiState = displayState,
+                    uiState = uiState,
                     selectDataPlan = selectDataPlan,
                     grantShizuku = grantShizuku,
-                    goToPlanConfig = goToPlanConfig,
-                    startManualPlan = startManualPlan,
-                    endManualPlan = endManualPlan,
-                    startWeekendBonus = startWeekendBonus,
+                    insights = insights,
                 )
             }
-            SnackbarHost(
-                snackbar,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = paddingValues.calculateBottomPadding()),
-            )
+            overlay(paddingValues)
         }
     }
 }
@@ -184,13 +150,11 @@ private fun DataPlansSinglePane(
     uiState: DataPlansUiState,
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
-    goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan, Long?) -> Unit,
-    endManualPlan: (DataPlan) -> Unit,
-    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
+    insights: LazyListScope.(PaddingValues) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val startPadding = paddingValues.calculateStartPadding(layoutDirection)
+    val endPadding = paddingValues.calculateEndPadding(layoutDirection)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -204,21 +168,14 @@ private fun DataPlansSinglePane(
                 DataPlanPager(
                     initialPlanHash = initialPlanHash,
                     startPadding = startPadding + 8.dp,
-                    endPadding = paddingValues.calculateEndPadding(layoutDirection) + 8.dp,
+                    endPadding = endPadding + 8.dp,
                     uiState = uiState,
                     selectDataPlan = selectDataPlan,
                     grantShizuku = grantShizuku
                 )
             }
         }
-        dataPlanInsights(
-            uiState = uiState,
-            onConfigurePlan = goToPlanConfig,
-            onStartManualPlan = startManualPlan,
-            onEndManualPlan = endManualPlan,
-            onStartWeekendBonus = startWeekendBonus,
-            horizontalPadding = startPadding
-        )
+        insights(PaddingValues(start = startPadding, end = endPadding))
     }
 }
 
@@ -228,10 +185,7 @@ private fun DataPlansTwoPane(
     uiState: DataPlansUiState,
     selectDataPlan: (DataPlan?) -> Unit,
     grantShizuku: () -> Unit,
-    goToPlanConfig: (DataPlan) -> Unit,
-    startManualPlan: (DataPlan, Long?) -> Unit,
-    endManualPlan: (DataPlan) -> Unit,
-    startWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
+    insights: LazyListScope.(PaddingValues) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Row(
@@ -285,13 +239,7 @@ private fun DataPlansTwoPane(
             ),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            dataPlanInsights(
-                uiState = uiState,
-                onConfigurePlan = goToPlanConfig,
-                onStartManualPlan = startManualPlan,
-                onEndManualPlan = endManualPlan,
-                onStartWeekendBonus = startWeekendBonus,
-            )
+            insights(PaddingValues())
         }
     }
 }
@@ -415,34 +363,15 @@ private fun ShizukuHintCard(
 private fun LazyListScope.dataPlanInsights(
     uiState: DataPlansUiState,
     onConfigurePlan: (DataPlan) -> Unit,
-    onStartManualPlan: (DataPlan, Long?) -> Unit,
-    onEndManualPlan: (DataPlan) -> Unit,
-    onStartWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
     val plan = uiState.selectedPlan
     val snapshot = uiState.planSnapshots[plan]
-    if (plan?.configured == true && plan.mainDataSize.byteValue > 0 && plan.isMainActive()) {
-        item(key = "plan_sections") {
-            PlanSections(uiState, Modifier.animateItem().padding(horizontal = horizontalPadding))
-        }
-        if (uiState.showBudget) return
-    }
     if (plan?.configured == false) configurePlanItem(plan, false, onConfigurePlan, horizontalPadding)
-    if (plan?.configured == true && plan.manualActivation) {
-        item(key = "manual_package") {
-            ManualPackageActions(
-                plan = plan,
-                modifier = Modifier.animateItem().padding(horizontal = horizontalPadding),
-                onStart = { onStartManualPlan(plan, it) },
-                onEnd = { onEndManualPlan(plan) },
-            )
-        }
-    }
     if (plan != null && snapshot != null) {
         if (plan.note.isNotEmpty()) {
             item(key = "note") {
-                Box(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+                Box(Modifier.animateItem().padding(horizontalPadding)) {
                     InfoCard(
                         title = stringResource(R.string.note),
                         description = plan.note,
@@ -452,99 +381,20 @@ private fun LazyListScope.dataPlanInsights(
                 }
             }
         }
-        if (plan.mainDataSize.byteValue > 0 && plan.isMainActive()) usageInsights(uiState, horizontalPadding)
-    }
-    if (plan?.configured == true && plan.simIndex >= 0) {
-        item(key = "weekend_bonus") {
-            WeekendBonusRow(
-                plan = plan,
-                snapshot = snapshot,
-                modifier = Modifier.animateItem().padding(horizontal = horizontalPadding),
-                onStart = { onStartWeekendBonus(plan, it) },
-            )
-        }
-    }
-    if (plan != null && snapshot != null) {
+        if (plan.mainDataSize.byteValue > 0) usageInsights(uiState, horizontalPadding)
         extras(snapshot, horizontalPadding)
         topApps(uiState.topApps, horizontalPadding)
+        if (plan.mainDataSize.byteValue > 0) budgetInsights(uiState, horizontalPadding)
         activity(uiState.activityUsage, plan, horizontalPadding)
     }
     if (plan?.configured == true) configurePlanItem(plan, true, onConfigurePlan, horizontalPadding)
 }
 
-@Composable
-private fun ManualPackageActions(
-    plan: DataPlan,
-    modifier: Modifier,
-    onStart: (Long?) -> Unit,
-    onEnd: () -> Unit,
-) {
-    var showStart by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
-    var showEnd by rememberSaveable(plan.hashedSubscriberID, plan.startDate) { mutableStateOf(false) }
-    val active = plan.isMainActive()
-    val startLabel = stringResource(if (active) R.string.plan_start_new else R.string.plan_start_package)
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(modifier = Modifier.weight(1f), onClick = { showStart = true }) {
-            Text(startLabel)
-        }
-        if (active) {
-            TextButton(onClick = { showEnd = true }) { Text(stringResource(R.string.plan_end_now)) }
-        }
-    }
-    if (showStart) {
-        var selectedStart by rememberSaveable { mutableStateOf<Long?>(null) }
-        AlertDialog(
-            onDismissRequest = { showStart = false },
-            title = { Text(startLabel) },
-            text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (active) Text(stringResource(R.string.plan_start_new_confirmation))
-                    PlanStartTime(selectedStart) { selectedStart = it }
-                    if (selectedStart?.let { !plan.canStartPackageAt(it) } == true) {
-                        Text(stringResource(R.string.plan_invalid_package_start), color = colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = selectedStart?.let { plan.canStartPackageAt(it) } ?: true,
-                    onClick = {
-                        showStart = false
-                        onStart(selectedStart)
-                    },
-                ) { Text(stringResource(R.string.start)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStart = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-    if (showEnd && active) {
-        AlertDialog(
-            onDismissRequest = { showEnd = false },
-            title = { Text(stringResource(R.string.plan_end_now)) },
-            text = { Text(stringResource(R.string.plan_end_confirmation)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showEnd = false
-                    onEnd()
-                }) { Text(stringResource(R.string.plan_end_now)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEnd = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-}
-
-private fun LazyListScope.configurePlanItem(
+internal fun LazyListScope.configurePlanItem(
     plan: DataPlan,
     configured: Boolean,
     onConfigurePlan: (DataPlan) -> Unit,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
     item(key = "configure") {
         val haptic = LocalHapticFeedback.current
@@ -561,7 +411,7 @@ private fun LazyListScope.configurePlanItem(
             }
             Button(
                 modifier = Modifier
-                    .padding(horizontal = horizontalPadding),
+                    .padding(horizontalPadding),
                 shape = MaterialTheme.shapes.large,
                 colors = colors,
                 onClick = {
@@ -579,15 +429,15 @@ private fun LazyListScope.configurePlanItem(
     }
 }
 
-private fun LazyListScope.extras(
+internal fun LazyListScope.extras(
     snapshot: DataPlanSnapshot,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
-    val activeExtras = snapshot.extras.filter { !it.expired && !it.weekendBonus }
+    val activeExtras = snapshot.extras.filter { !it.expired }
     if (activeExtras.isEmpty()) return
 
     item(key = "extras") {
-        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+        Column(Modifier.animateItem().padding(horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.extras))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 activeExtras.chunked(2).forEachIndexed { rowIndex, row ->
@@ -619,12 +469,12 @@ private fun LazyListScope.extras(
     }
 }
 
-private fun LazyListScope.usageInsights(
+internal fun LazyListScope.usageInsights(
     uiState: DataPlansUiState,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
     item(key = "usage") {
-        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+        Column(Modifier.animateItem().padding(horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.usage))
             SettingsCategoryRow(modifier = Modifier.height(IntrinsicSize.Max)) {
                 val dataSafety = uiState.dataSafety
@@ -650,14 +500,63 @@ private fun LazyListScope.usageInsights(
     }
 }
 
-private fun LazyListScope.activity(
+private fun LazyListScope.budgetInsights(
+    uiState: DataPlansUiState,
+    horizontalPadding: PaddingValues = PaddingValues(),
+) {
+    item(key = "budget") {
+        Column(Modifier.animateItem().padding(horizontalPadding)) {
+            CategoryTitleText(stringResource(R.string.budget))
+            val metric = LocalSizeMetric.current
+            SettingsCategoryRow {
+                val todayBudget = uiState.budget?.today?.remaining ?: 0L
+                val todayString by remember(todayBudget, metric) { derivedStateOf {
+                    DataSize(todayBudget).toStringParts(metric = metric)
+                } }
+                MiniCard(
+                    state = MiniCardState.NEUTRAL,
+                    icon = R.drawable.today,
+                    title = stringResource(R.string.today),
+                    description = buildAnnotatedString {
+                        withStyle(style = SpanStyle(fontSize = 24.sp)) {
+                            append("${todayString.first}${todayString.second}")
+                        }
+                        withStyle(style = SpanStyle(fontSize = 20.sp)) {
+                            append(todayString.third)
+                        }
+                    }
+                )
+
+                val dailyAllowance = uiState.budget?.today?.allowance ?: 0L
+                val dailyString by remember(dailyAllowance, metric) { derivedStateOf {
+                    DataSize(dailyAllowance).toStringParts(metric = metric)
+                } }
+                MiniCard(
+                    state = MiniCardState.NEUTRAL,
+                    icon = R.drawable.calendar_month,
+                    title = stringResource(R.string.daily),
+                    description = buildAnnotatedString {
+                        withStyle(style = SpanStyle(fontSize = 24.sp)) {
+                            append("${dailyString.first}${dailyString.second}")
+                        }
+                        withStyle(style = SpanStyle(fontSize = 20.sp)) {
+                            append(dailyString.third)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+internal fun LazyListScope.activity(
     days: List<ActivityDay>?,
     plan: DataPlan,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
     item(key = "daily_activity") {
         Column(Modifier.animateItem()) {
-            Box(Modifier.padding(horizontal = horizontalPadding)) {
+            Box(Modifier.padding(horizontalPadding)) {
                 CategoryTitleText(stringResource(R.string.activity))
             }
             var selectedEpochDay by rememberSaveable(plan.hashedSubscriberID) {
@@ -687,18 +586,18 @@ private fun LazyListScope.activity(
                     deselected = date == null
                     selectedEpochDay = date?.toEpochDay()
                 },
-                contentPadding = PaddingValues(horizontal = horizontalPadding),
+                contentPadding = horizontalPadding,
             )
         }
     }
 }
 
-private fun LazyListScope.topApps(
+internal fun LazyListScope.topApps(
     topAppsList: List<AppUsage>?,
-    horizontalPadding: Dp = 0.dp,
+    horizontalPadding: PaddingValues = PaddingValues(),
 ) {
     item(key = "top_apps") {
-        Column(Modifier.animateItem().padding(horizontal = horizontalPadding)) {
+        Column(Modifier.animateItem().padding(horizontalPadding)) {
             CategoryTitleText(stringResource(R.string.top_apps))
             AppGraph(topAppsList)
         }

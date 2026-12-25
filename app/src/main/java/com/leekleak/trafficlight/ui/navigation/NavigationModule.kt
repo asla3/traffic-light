@@ -12,7 +12,7 @@ import com.leekleak.trafficlight.ui.permissions.UsagePermissionRequest
 import com.leekleak.trafficlight.ui.permissions.UsagePermissionRequestVM
 import com.leekleak.trafficlight.ui.plans.DataPlanConfig
 import com.leekleak.trafficlight.ui.plans.DataPlanConfigVM
-import com.leekleak.trafficlight.ui.plans.DataPlans
+import com.leekleak.trafficlight.ui.plans.ManualDataPlans
 import com.leekleak.trafficlight.ui.plans.DataPlansVM
 import com.leekleak.trafficlight.ui.settings.LibraryLicenseScreen
 import com.leekleak.trafficlight.ui.settings.Settings
@@ -49,7 +49,7 @@ val navigationModule = module {
         val viewModel: DataPlansVM = koinViewModel<DataPlansVM>()
         val navigator = LocalNavigator.current
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        DataPlans(
+        ManualDataPlans(
             uiState = uiState,
             initialPlanHash = key.selectedPlanHash,
             selectDataPlan = viewModel::selectDataPlan,

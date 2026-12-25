@@ -22,6 +22,14 @@ If you host the fork on GitHub, push the result with `git push -u origin manual-
 
 Build and install the same variant with the same signing key for each update so Android can keep your app data and Tasker token. Upstream store releases and locally signed builds can have different signatures. A debug variant has a `.debug` package suffix and can be installed alongside the upstream release.
 
+## Minimize conflicts when updating the fork
+
+Keep upstream layout, navigation behavior and generic charts in their original files. The fork's plan screen now enters through `ManualDataPlans.kt`; it uses two small extension slots in upstream `DataPlans.kt` (insights and overlay). Manual activation dialogs are in `ManualPackageActions.kt`, budget rendering in `PlanSections.kt`, and bonus rendering in `WeekendBonusRow.kt`. The fork reuses upstream insight widgets, with filtered bonuses and the manual-plan activity period guard. Prefer adding or modifying code in these fork-owned files rather than editing the upstream screen or copying its layout.
+
+When resolving a merge, preserve both upstream behavior and the custom hooks. Check the following on the Full debug build: phone and tablet layout, start/end a manual package, the budget tab, bonus scheduling and expiry, and activation error feedback. Run `bash gradlew --no-daemon :app:testFullDebugUnitTest :app:assembleFullDebug`.
+
+This reduces textual overlap but cannot prevent conflicts when upstream changes the hook signatures, plan model, database schema or notification lifecycle. Never use an automatic "ours" or "theirs" resolution for shared Kotlin or schema files. The scheduled sync must stop on a conflict or failed build rather than publish an untested APK.
+
 ## Tasker intent contract
 
 In Traffic Light, save a plan for your SIM, then reopen **Configure plan**, enable **Allow Tasker to update this plan**, and copy its token. The token selects the SIM and authorizes changes. Turning the setting off revokes it. Keep the token local to your Tasker setup.
