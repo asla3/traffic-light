@@ -1,6 +1,8 @@
 package com.leekleak.trafficlight.ui.history
 
 import android.text.format.DateUtils
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -95,7 +98,7 @@ import com.leekleak.core.ui.components.HazeScaffold
 import com.leekleak.core.ui.components.SearchField
 import com.leekleak.core.ui.components.ShizukuStoppedTag
 import com.leekleak.core.ui.navigation.LocalNavigationBarPadding
-import com.leekleak.core.ui.navigation.isWidescreenWindow
+import com.leekleak.core.ui.navigation.useTwoPaneLayout
 import com.leekleak.core.ui.theme.AppTheme
 import com.leekleak.core.ui.theme.googleSans
 import com.leekleak.core.util.DataSize
@@ -217,19 +220,25 @@ fun History(
             end = 16.dp,
             bottom = paddingValues.calculateBottomPadding()
         )
-        val isWidescreen = isWidescreenWindow()
+        val twoPane = useTwoPaneLayout()
         val listState = rememberLazyListState()
+        val railInset = LocalNavigationBarPadding.current.calculateEndPadding(layoutDirection)
 
-        if (isWidescreen) {
+        if (twoPane) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(end = railInset),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clipToBounds()
-                        .padding(top = paddingValues.calculateTopPadding(), start = startPadding),
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            top = paddingValues.calculateTopPadding(),
+                            start = startPadding,
+                            bottom = paddingValues.calculateBottomPadding(),
+                        ),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     HistoryGraphAndFilters(
@@ -272,6 +281,7 @@ fun History(
                         HistoryGraphAndFilters(
                             uiState = uiState,
                             updateDateQuery = updateDateQuery,
+                            graphBleed = PaddingValues(end = railInset),
                         )
                         HistoryOverviewCard(uiState)
                     }
@@ -291,6 +301,7 @@ fun History(
 private fun HistoryGraphAndFilters(
     uiState: HistoryUiState,
     updateDateQuery: (time: LocalDateTime, timespan: Timespan) -> Unit,
+    graphBleed: PaddingValues = PaddingValues(),
 ) {
     val font = remember { googleSans(weight = 600f) }
 
@@ -315,6 +326,7 @@ private fun HistoryGraphAndFilters(
                 else -> 32.dp
             },
             initialSelectedIndex = uiState.selectedIndex,
+            bleed = graphBleed,
         ) {
             val timespan = uiState.dateParams.timespan
             val start = uiState.timespanStartDate.atStartOfDay()
@@ -460,7 +472,19 @@ private fun LazyListScope.historyAppItems(
         item(key = "placeholder", contentType = "placeholder") {
             AppListPlaceholder(
                 modifier = if (fillHeight) Modifier.fillParentMaxHeight() else Modifier,
+                iconRes = R.drawable.filter_list,
+                textRes = R.string.nothing_to_show_for_filter,
                 onShowAllApps = onShowAllApps,
+            )
+        }
+        return
+    }
+    if (uiState.usageLoaded && uiState.timespanUsage.appUsages.isEmpty()) {
+        item(key = "placeholder", contentType = "placeholder") {
+            AppListPlaceholder(
+                modifier = if (fillHeight) Modifier.fillParentMaxHeight() else Modifier,
+                iconRes = R.drawable.data_usage,
+                textRes = R.string.no_usage_detected,
             )
         }
         return
@@ -482,7 +506,9 @@ private fun LazyListScope.historyAppItems(
 @Composable
 private fun AppListPlaceholder(
     modifier: Modifier = Modifier,
-    onShowAllApps: () -> Unit,
+    @DrawableRes iconRes: Int,
+    @StringRes textRes: Int,
+    onShowAllApps: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -502,31 +528,33 @@ private fun AppListPlaceholder(
         ) {
             Icon(
                 modifier = Modifier.size(32.dp),
-                painter = painterResource(R.drawable.filter_list),
+                painter = painterResource(iconRes),
                 contentDescription = null,
                 tint = colorScheme.onSecondaryContainer,
             )
         }
         Text(
-            text = stringResource(R.string.nothing_to_show_for_filter),
+            text = stringResource(textRes),
             style = MaterialTheme.typography.titleMedium,
             color = colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Button(
-            colors = ButtonDefaults.filledTonalButtonColors(),
-            shape = MaterialTheme.shapes.large,
-            onClick = {
-                onShowAllApps()
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            },
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (onShowAllApps != null) {
+            Button(
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                shape = MaterialTheme.shapes.large,
+                onClick = {
+                    onShowAllApps()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
             ) {
-                Icon(painterResource(R.drawable.apps), null)
-                Text(stringResource(R.string.all_apps))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.apps), null)
+                    Text(stringResource(R.string.all_apps))
+                }
             }
         }
     }
@@ -964,6 +992,7 @@ private fun sampleHistoryUiState(): HistoryUiState {
             split1 = DirectionSplit(upload = 2_100_000_000L, download = 4_300_000_000L),
             split2 = DirectionSplit(upload = 1_500_000_000L, download = 2_700_000_000L),
         ),
+        usageLoaded = true,
     )
 }
 
@@ -1037,6 +1066,28 @@ private fun HistoryDirectionalPreview() {
             uiState = sampleHistoryUiState().copy(
                 query2 = UsageQuery(DataType.None),
             ),
+            appDetailState = AppDetailUiState(),
+            refresh = {},
+            updateDateQuery = { _, _ -> },
+            updateQuery = { _, _ -> },
+            updateQueryUID = { _, _ -> },
+            updateQueries = { _, _ -> },
+            persistFilters = {},
+            resetFilters = {},
+            openAppDetail = {},
+            updateCustomQuery = {},
+            dismissAppDetail = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Preview(name = "Widescreen", widthDp = 840, heightDp = 480)
+@Composable
+private fun HistoryNoUsagePreview() {
+    AppTheme {
+        History(
+            uiState = sampleHistoryUiState().copy(timespanUsage = TimespanUsage()),
             appDetailState = AppDetailUiState(),
             refresh = {},
             updateDateQuery = { _, _ -> },

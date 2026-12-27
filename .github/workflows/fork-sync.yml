@@ -116,6 +116,37 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
           git push origin HEAD:refs/heads/manual-data-plans
 
+  mirror:
+    # Keep main as upstream plus fork administration files, even if the custom
+    # branch cannot merge/build. Never merge custom commits into main.
+    needs: build
+    if: always() && !cancelled() && needs.build.outputs.upstream != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Synchronize main with the checked upstream commit
+        env:
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+        run: |
+          set -eu
+          git fetch --no-tags https://github.com/leekleak/traffic-light.git refs/heads/main
+          if git merge-base --is-ancestor "$UPSTREAM" HEAD; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git merge --no-ff -m "Mirror upstream Traffic Light $UPSTREAM" "$UPSTREAM"; then
+            echo '::error::Upstream mirror merge failed. Main unchanged.'
+            git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          git push origin HEAD:refs/heads/main
+
   publish:
     needs: [build, update]
     if: always() && !cancelled() && needs.build.result == 'success' && needs.build.outputs.source != '' && (needs.update.result == 'success' || (needs.build.outputs.merge != 'yes' && needs.update.result == 'skipped'))
@@ -216,8 +247,8 @@ jobs:
           fi
           gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx Traffic-Light-Full.apk
   report:
-    needs: [build, update, publish]
-    if: always() && (needs.build.result == 'failure' || needs.update.result == 'failure' || needs.publish.result == 'failure')
+    needs: [build, update, publish, mirror]
+    if: always() && (needs.mirror.result == 'failure' || needs.build.result == 'failure' || needs.update.result == 'failure' || needs.publish.result == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -228,11 +259,12 @@ jobs:
           BUILD: ${{ needs.build.result }}
           PUBLISH: ${{ needs.publish.result }}
           UPDATE: ${{ needs.update.result }}
+          MIRROR: ${{ needs.mirror.result }}
         run: |
           set -eu
           title="Traffic Light automatic update failed"
           link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body="Latest attempt: [workflow log]($link). Merge check, tests and APK build: $BUILD. Branch update: $UPDATE. Release: $PUBLISH. Check the failed step and run summary for conflicts or build errors."
+          body="Latest attempt: [workflow log]($link). Merge check, tests and APK build: $BUILD. Custom branch update: $UPDATE. Main mirror: $MIRROR. Release: $PUBLISH. Check the failed step and run summary for conflicts or build errors."
           api="repos/$GITHUB_REPOSITORY/issues"
           number=$(gh api --paginate "$api?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[] | select(.title=="Traffic Light automatic update failed" and .pull_request==null) | .number' | head -1)
           if [[ -n "$number" ]]; then
