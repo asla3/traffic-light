@@ -13,6 +13,9 @@ import com.leekleak.trafficlight.model.DataPlanLogic
 import com.leekleak.trafficlight.model.DataPlanManager
 import com.leekleak.trafficlight.model.PermissionManager
 import com.leekleak.trafficlight.model.PlanBudget
+import com.leekleak.trafficlight.model.BonusBudgetState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +38,7 @@ data class DataPlansUiState(
     val dataSafety: MiniCardState = MiniCardState.NEUTRAL,
     val trend: Int = 0,
     val budget: PlanBudget? = null,
+    val bonusBudget: BonusBudgetState? = null,
     val activityUsage: List<ActivityDay>? = null,
     val topApps: List<AppUsage>? = null,
     val shizukuPermissionGranted: Boolean = false,
@@ -167,6 +171,23 @@ class DataPlansVM(
         }
     }.distinctUntilChanged()
 
+    private val bonusClock = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(1000)
+        }
+    }
+    private val activeBonusFlow = combine(planFlow, bonusClock) { pair, now ->
+        pair?.let { (plan, snapshot) ->
+            snapshot.activeWeekendBonus(now)?.let { Triple(plan, it, java.time.LocalDate.now()) }
+        }
+    }.distinctUntilChanged()
+    private val bonusBudgetFlow = activeBonusFlow.map { selection ->
+        selection?.let { (plan, bonus, _) ->
+            BonusBudgetState(bonus.id, dataPlansLogic.getBonusBudget(plan, bonus))
+        }
+    }
+
     private val trendFlow = planFlow.map { pair ->
         pair?.let { [plan, _] -> dataPlansLogic.getTrend(plan) }
     }.distinctUntilChanged()
@@ -190,7 +211,8 @@ class DataPlansVM(
         activityUsageFlow,
         topAppsFlow,
         permissionManager.shizukuPermissionGranted,
-        permissionManager.shizukuRunning
+        permissionManager.shizukuRunning,
+        bonusBudgetFlow
     ) { flows ->
         val activePlans = flows[0] as List<DataPlan>
         val snapshotsByHash = flows[1] as Map<String, DataPlanSnapshot>
@@ -211,6 +233,7 @@ class DataPlansVM(
             dataSafety = safety,
             trend = trend,
             budget = budget,
+            bonusBudget = flows[10] as BonusBudgetState?,
             activityUsage = activityUsage,
             topApps = apps,
             shizukuPermissionGranted = shizukuPermissionGranted,

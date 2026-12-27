@@ -112,7 +112,7 @@ object BudgetCalculator {
                 0L
             }
             return main + extras
-                .filter { it.limited && it.expiryStamp > liveAfter && it.startStamp < startedBefore }
+                .filter { it.limited && !it.weekendBonus && it.expiryStamp > liveAfter && it.startStamp < startedBefore }
                 .sumOf { it.dataRemaining / daysLeft(from, fromTimestamp(it.expiryStamp)) }
         }
 
@@ -141,7 +141,7 @@ object BudgetCalculator {
                 val returned = min(left, extra.dataUsed.coerceAtLeast(0L))
                 newExtras[order[i]] = extra.copy(dataUsed = extra.dataUsed - returned)
                 left -= returned
-                if (extra.limited) charged += returned
+                if (extra.limited && !extra.weekendBonus) charged += returned
             }
 
             return Ledger(mainSize, newMainUsed, newExtras) to charged

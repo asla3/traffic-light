@@ -69,6 +69,7 @@ fun ManualDataPlans(
                 onStartManualPlan = startManualPlan,
                 onEndManualPlan = endManualPlan,
                 onStartWeekendBonus = startWeekendBonus,
+                refresh = refresh,
                 horizontalPadding = padding,
             )
         },
@@ -87,10 +88,23 @@ private fun LazyListScope.manualPlanInsights(
     onStartManualPlan: (DataPlan, Long?) -> Unit,
     onEndManualPlan: (DataPlan) -> Unit,
     onStartWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
+    refresh: () -> Unit,
     horizontalPadding: PaddingValues,
 ) {
     val plan = uiState.selectedPlan
     val snapshot = uiState.planSnapshots[plan]
+    if (plan?.configured == true && plan.simIndex >= 0) {
+        item(key = "weekend_bonus") {
+            WeekendBonusRow(
+                plan = plan,
+                snapshot = snapshot,
+                budget = uiState.bonusBudget,
+                refresh = refresh,
+                modifier = Modifier.animateItem().padding(horizontalPadding),
+                onStart = { onStartWeekendBonus(plan, it) },
+            )
+        }
+    }
     if (plan?.configured == true && plan.mainDataSize.byteValue > 0 && !uiState.mainExpired && plan.isMainActive()) {
         item(key = "plan_sections") {
             PlanSections(uiState, Modifier.animateItem().padding(horizontalPadding))
@@ -122,16 +136,6 @@ private fun LazyListScope.manualPlanInsights(
             }
         }
         if (plan.mainDataSize.byteValue > 0 && !uiState.mainExpired && plan.isMainActive()) usageInsights(uiState, horizontalPadding)
-    }
-    if (plan?.configured == true && plan.simIndex >= 0) {
-        item(key = "weekend_bonus") {
-            WeekendBonusRow(
-                plan = plan,
-                snapshot = snapshot,
-                modifier = Modifier.animateItem().padding(horizontalPadding),
-                onStart = { onStartWeekendBonus(plan, it) },
-            )
-        }
     }
     if (plan != null && snapshot != null) {
         extras(snapshot.copy(extras = snapshot.extras.filterNot { it.weekendBonus }), horizontalPadding)

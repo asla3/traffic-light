@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Context.ALARM_SERVICE
 import android.content.Intent
-import androidx.glance.appwidget.updateAll
 import com.leekleak.trafficlight.model.DataPlanLogic
 import com.leekleak.trafficlight.model.DataPlanManager
 import com.leekleak.trafficlight.model.DataPlanRefresh
@@ -42,7 +41,7 @@ class WidgetUpdateReceiver: BroadcastReceiver(), KoinComponent {
         applicationScope.launch {
             try {
                 val refreshedPlans = dataPlanManager.refresh()
-                Widget().updateAll(context)
+                refreshWidgets(context)
                 checkWarnings(context, refreshedPlans)
             } catch (e: IllegalArgumentException) {
                 Timber.e(e, "Failed to update all widgets: invalid ID or mismatch")
@@ -62,11 +61,11 @@ class WidgetUpdateReceiver: BroadcastReceiver(), KoinComponent {
             if (!currentPlan.isMainActive()) continue
 
             if (currentPlan.budgetWarning && currentPlan.mainDataSize.byteValue > 0) {
-                val overshot = dataPlanLogic.getBudget(currentPlan, refreshedPlan.snapshot).today.isOvershot
-                if (overshot && !currentPlan.budgetOvershotNotified) {
+                val overshot = dataPlanLogic.getBudget(currentPlan, refreshedPlan.snapshot)?.today?.isOvershot
+                if (overshot == true && !currentPlan.budgetOvershotNotified) {
                     WarningNotificationHelper.showBudgetWarning(context, currentPlan)
                     currentPlan = currentPlan.copy(budgetOvershotNotified = true)
-                } else if (!overshot && currentPlan.budgetOvershotNotified) {
+                } else if (overshot == false && currentPlan.budgetOvershotNotified) {
                     currentPlan = currentPlan.copy(budgetOvershotNotified = false)
                 }
             }

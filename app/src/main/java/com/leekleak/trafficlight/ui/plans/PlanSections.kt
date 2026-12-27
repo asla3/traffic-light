@@ -15,10 +15,6 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun PlanSections(state: DataPlansUiState, modifier: Modifier) {
-    val metric = LocalSizeMetric.current
-    fun size(bytes: Long) = DataSize(bytes).toString(metric = metric)
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         PrimaryTabRow(selectedTabIndex = if (state.showBudget) 1 else 0) {
             Tab(selected = !state.showBudget, onClick = { state.changeSection(false) },
@@ -27,10 +23,20 @@ internal fun PlanSections(state: DataPlansUiState, modifier: Modifier) {
                 text = { Text(stringResource(R.string.budget)) })
         }
         if (!state.showBudget) return@Column
-        val days = state.budget?.days
+        BudgetDetails(state.budget, stringResource(R.string.budget_week))
+
+    }
+}
+
+@Composable
+internal fun BudgetDetails(budget: com.leekleak.trafficlight.model.PlanBudget?, historyLabel: String, metric: Boolean = LocalSizeMetric.current) {
+    fun size(bytes: Long) = DataSize(bytes).toString(metric = metric)
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+        val days = budget?.days
         if (days.isNullOrEmpty()) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            return@Column
+            return
         }
         val today = days.last()
         val over = today.used > today.allowance
@@ -48,7 +54,7 @@ internal fun PlanSections(state: DataPlansUiState, modifier: Modifier) {
                     style = type.titleSmall)
             }
         }
-        Text(stringResource(R.string.budget_week), style = type.titleLarge)
+        Text(historyLabel, style = type.titleLarge)
         val format = DateTimeFormatter.ofPattern("EEE d")
         for (day in days.asReversed()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -60,7 +66,6 @@ internal fun PlanSections(state: DataPlansUiState, modifier: Modifier) {
                 BudgetMeter(day)
             }
         }
-    }
 }
 
 @Composable

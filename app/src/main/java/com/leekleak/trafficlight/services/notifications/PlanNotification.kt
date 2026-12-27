@@ -1,19 +1,20 @@
 package com.leekleak.trafficlight.services.notifications
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
-import com.leekleak.trafficlight.MainActivity
 import com.leekleak.core.R
 import com.leekleak.trafficlight.database.AppPreferenceRepo
 import com.leekleak.trafficlight.model.DataPlanManager
+import com.leekleak.trafficlight.ui.navigation.planPendingIntent
 import com.leekleak.core.util.DataSize
 import com.leekleak.core.util.simIconRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.time.Duration.Companion.seconds
 import java.time.Instant
 import java.time.ZoneId
@@ -37,6 +38,24 @@ class PlanNotification(
             appPreferenceRepo.sizeMetric.collect { sizeMetric = it; updateNotification() }
         }
         updateBaseNotification()
+        scope.launch {
+            PackageAlerts.boundaries.collect { updateNotification() }
+        }
+        scope.launch {
+            dataPlanManager.activePlans.map { plans ->
+                plans.firstOrNull { it.hashedSubscriberID == hashedSubscriberID }
+                    ?.extras?.filter { it.weekendBonus }?.map { it.startStamp to it.expiryStamp }.orEmpty()
+            }.distinctUntilChanged().collectLatest { windows ->
+                updateNotification()
+                for (boundary in windows.flatMap { listOf(it.first, it.second) }.distinct().sorted()) {
+                    val wait = boundary - System.currentTimeMillis()
+                    if (wait > 0) {
+                        delay(wait)
+                        updateNotification()
+                    }
+                }
+            }
+        }
     }
 
 
@@ -59,8 +78,11 @@ class PlanNotification(
     private suspend fun updateNotification() {
         val dataPlan = dataPlanManager.getPlan(hashedSubscriberID) ?: return
         val snapshot = dataPlanManager.getSnapshot(dataPlan)
+            ?: dataPlanManager.snapshots.value[hashedSubscriberID]
+            ?: com.leekleak.trafficlight.database.DataPlanSnapshot(dataPlan.mainDataUsed, dataPlan.mainDataSizeUnit, dataPlan.extras)
         val now = System.currentTimeMillis()
-        val bonus = if (dataPlan.isMainActive(now)) null else snapshot.activeWeekendBonus(now)
+        val bonus = dataPlan.extras.firstOrNull { it.weekendBonus && !it.expired && now in it.startStamp until it.expiryStamp }
+            ?.let { scheduled -> snapshot.extras.find { it.id == scheduled.id } ?: scheduled }
         val dataSize = DataSize(bonus?.dataUsed ?: snapshot.mainDataUsed)
         val dataSizeMax = bonus?.dataAmount ?: dataPlan.mainDataSize
         val metric = bonus != null || sizeMetric
@@ -86,7 +108,7 @@ class PlanNotification(
                 }
             )
             .apply {
-                if (dataPlan.manualActivation && !dataPlan.isMainActive(now)) {
+                if (dataPlan.manualActivation && !dataPlan.isMainActive(now) && bonus == null) {
                     addAction(0, context.getString(R.string.package_now), PackageAlerts.startIntent(context, dataPlan))
                 }
                 if (!dataPlan.liveNotification) {
@@ -122,13 +144,7 @@ class PlanNotification(
         .setSilent(true)
         .setLocalOnly(true)
         .setOnlyAlertOnce(true)
-        .setContentIntent(
-            PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }, PendingIntent.FLAG_IMMUTABLE
-            )
-        )
+        .setContentIntent(planPendingIntent(context, hashedSubscriberID))
 
     private fun updateBaseNotification() {
         notificationBuilder = buildForChannel(NOTIFICATION_CHANNEL_ID)

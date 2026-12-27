@@ -90,13 +90,14 @@ class DataPlanConfigVM (
 
     init {
         viewModelScope.launch {
-            val refresh = dataPlanManager.computeUsage(initialPlan)
-            newPlan.compareAndSet(initialPlan, refresh.plan.copy(
+            val refresh = dataPlanManager.computeUsage(initialPlan) ?: return@launch
+            val preview = refresh.plan.copy(
                 mainDataUsed = refresh.snapshot.mainDataUsed,
                 extras = refresh.snapshot.extras.map { extra ->
                     extra.copy(expired = refresh.plan.extras.find { it.id == extra.id }?.expired ?: extra.expired)
                 }
-            ))
+            )
+            if (newPlan.compareAndSet(initialPlan, preview)) estimationBaseline.value = preview.estimationParams
         }
     }
 
@@ -105,7 +106,7 @@ class DataPlanConfigVM (
             isEstimating.value = true
             try {
                 val plan = newPlan.value
-                val refresh = dataPlanManager.computeUsage(plan, resetUsage = true)
+                val refresh = dataPlanManager.computeUsage(plan, resetUsage = true) ?: return@launch
                 val preview = refresh.plan.copy(
                     mainDataUsed = refresh.snapshot.mainDataUsed,
                     extras = refresh.snapshot.extras.map { extra ->

@@ -10,13 +10,15 @@ import android.net.Uri
 import androidx.core.app.NotificationCompat
 import com.leekleak.core.R
 import com.leekleak.core.util.toTimestamp
-import com.leekleak.trafficlight.MainActivity
+import com.leekleak.trafficlight.ui.navigation.planPendingIntent
 import com.leekleak.trafficlight.database.DataPlan
 import com.leekleak.trafficlight.model.DataPlanManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.component.KoinComponent
@@ -37,6 +39,9 @@ internal fun DataPlan.expirations(): List<PackageEvent> = buildList {
 
 internal object PackageAlerts {
     private val lock = Mutex()
+    private val _boundaries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val boundaries = _boundaries.asSharedFlow()
+    fun signalBoundary() { _boundaries.tryEmit(Unit) }
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
     fun observe(context: Context, scope: CoroutineScope, manager: DataPlanManager) {
@@ -75,13 +80,24 @@ internal object PackageAlerts {
         val tick = PendingIntent.getBroadcast(context, 0, Intent(context, PackageReceiver::class.java), FLAGS)
         var next = Long.MAX_VALUE
         for (plan in plans) {
+            val bonusActive = plan.extras.any { it.weekendBonus && !it.expired && now in it.startStamp until it.expiryStamp }
+            // Wake at the activation boundary as well as expiry. Usage attribution is timestamp-based.
+            for (bonus in plan.extras.filter { it.weekendBonus && !it.expired && it.startStamp > now }) {
+                next = minOf(next, bonus.startStamp)
+            }
             for (event in plan.expirations()) {
                 current.add(event.key)
                 if (event.time > now) {
                     next = minOf(next, event.time)
                     continue
                 }
-                if (event.time < since || event.key in sent) continue
+                if (event.time < since) continue
+                if (event.key in sent && (event.bonus || !bonusActive)) continue
+                // Remove a previously posted main expiry action when the bonus becomes active.
+                if (event.key in sent && bonusActive) {
+                    notifications.cancel(event.key, 1)
+                    continue
+                }
                 if (!prefs.getBoolean("enabled/${plan.hashedSubscriberID}", true) ||
                     !notifications.areNotificationsEnabled()) {
                     sent.add(event.key)
@@ -95,9 +111,8 @@ internal object PackageAlerts {
                     .setWhen(event.time)
                     .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
-                    .setContentIntent(PendingIntent.getActivity(context, 0,
-                        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), FLAGS))
-                if (!event.bonus) builder.addAction(0, context.getString(R.string.package_now), startIntent(context, plan))
+                    .setContentIntent(planPendingIntent(context, plan.hashedSubscriberID))
+                if (!event.bonus && !bonusActive) builder.addAction(0, context.getString(R.string.package_now), startIntent(context, plan))
                 notifications.notify(event.key, 1, builder.build())
                 sent.add(event.key)
             }
@@ -105,7 +120,9 @@ internal object PackageAlerts {
         for (key in sent - current) notifications.cancel(key, 1)
         prefs.edit().putLong("since", since).putStringSet("sent", sent.intersect(current)).commit()
         if (next == Long.MAX_VALUE) alarms.cancel(tick)
-        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, tick)
+        else if (android.os.Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, tick)
+        } else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, tick)
     }
 }
 
@@ -121,6 +138,8 @@ class PackageReceiver : BroadcastReceiver(), KoinComponent {
                     val subscriber = intent.getStringExtra("subscriber") ?: return@launch
                     manager.startManualPlan(subscriber, intent.getLongExtra("start", -1), null, inactiveOnly = true)
                 }
+                PackageAlerts.signalBoundary()
+                manager.refresh()
                 PackageAlerts.reconcile(context, manager)
             } catch (e: CancellationException) {
                 throw e
