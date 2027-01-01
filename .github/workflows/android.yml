@@ -4,9 +4,9 @@ permissions:
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/shared-package-pages" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "manual-data-plans" ]
 
 jobs:
   build:
@@ -45,14 +45,14 @@ jobs:
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY
           unset http_proxy https_proxy all_proxy
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug --stacktrace
+          ./gradlew --no-daemon :app:assembleFullDebug --stacktrace
 
       - name: Run unit tests
         shell: bash
         run: |
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY
           unset http_proxy https_proxy all_proxy
-          ./gradlew --no-daemon test --stacktrace
+          ./gradlew --no-daemon :app:testFullDebugUnitTest --stacktrace
 
       - name: Upload unit test reports
         if: failure()
