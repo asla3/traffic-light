@@ -19,7 +19,6 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -169,6 +168,8 @@ private fun BoxBackground(
                     .fillMaxWidth()
                     .padding(end = 4.dp),
                 text = dataPlan.carrierName,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 fontFamily = fontFamilyCarrier,
                 textAlign = TextAlign.End
             )
@@ -182,28 +183,36 @@ private fun BoxScope.ConfiguredDataPlanContent(plan: DataPlan, planSnapshot: Dat
     val context = LocalContext.current
     val fontPlan = remember { googleSansPlan() }
     val fontSubtitle = remember { googleSansEmphasized() }
-    val metric = LocalSizeMetric.current
+    val bonus = "/bonus/" in plan.hashedSubscriberID
     val usageDataSize = remember(planSnapshot) { DataSize(planSnapshot.mainDataUsed) }
-    val usageValue by remember(usageDataSize, metric) {
-        derivedStateOf {
-            usageDataSize.getAsUnit(planSnapshot.mainDataSizeUnit, metric)
-        }
-    }
-
+    val metric = LocalSizeMetric.current
     val formatter = remember { DecimalFormat("0.##") }
-    val data = remember(plan, metric) { formatter.format(plan.mainDataSize.getAsUnit(plan.mainDataSizeUnit, metric)) }
+    // Carrier presets use decimal MB, independent of the device's binary display preference.
+    val limit = plan.mainDataSize.byteValue
+    val useGb = bonus && limit >= 1_000_000_000L
+    val unit = if (bonus) (if (useGb) "GB" else "MB") else plan.mainDataSizeUnit.name
+    fun display(size: DataSize, used: Boolean): String {
+        if (!bonus) return formatter.format(size.getAsUnit(plan.mainDataSizeUnit, metric))
+        val value = java.math.BigDecimal.valueOf(size.byteValue, if (useGb) 9 else 6)
+        val digits = if (useGb) 2 else 1
+        val compact = value.setScale(digits, java.math.RoundingMode.DOWN)
+        if (size.byteValue > 0 && compact.signum() == 0) return if (useGb) "<0.01" else "<0.1"
+        return formatter.format(if (used) compact else value)
+    }
+    val data = display(plan.mainDataSize, false)
+    val usedText = display(usageDataSize, true)
 
     Box (Modifier.align(Alignment.Center)) {
         Text(
             fontFamily = fontPlan,
             textAlign = TextAlign.Center,
             text = buildAnnotatedString {
-                withStyle(style = SpanStyle(fontSize = 64.sp)) {
-                    append(formatter.format(usageValue))
+                withStyle(style = SpanStyle(fontSize = if (bonus && usedText.length >= 4) 48.sp else 64.sp)) {
+                    append(usedText)
                 }
-                withStyle(style = SpanStyle(fontSize = 36.sp)) {
+                withStyle(style = SpanStyle(fontSize = if (bonus) 30.sp else 36.sp)) {
                     if (plan.mainDataSize.byteValue != 0L) {
-                        appendLine("/${data}${plan.mainDataSizeUnit.name}")
+                        appendLine("/${data}${unit}")
                     } else {
                         appendLine(plan.mainDataSizeUnit.name)
                     }
