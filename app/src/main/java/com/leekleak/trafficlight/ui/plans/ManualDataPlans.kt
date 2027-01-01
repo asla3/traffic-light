@@ -121,7 +121,14 @@ private fun LazyListScope.manualPlanInsights(
             )
         }
     }
-    if (bonus != null && !active) return
+    if (bonus != null && source != null) {
+        item(key = "configure_bonus") {
+            Box(Modifier.animateItem().padding(horizontalPadding)) {
+                WeekendBonusPresetPreference(source.hashedSubscriberID)
+            }
+        }
+        if (!active) return
+    }
     if (plan?.configured == false) configurePlanItem(plan, false, onConfigurePlan, horizontalPadding)
     if (plan?.configured == true && bonus == null && plan.manualActivation) {
         item(key = "manual_package") {
@@ -153,5 +160,5 @@ private fun LazyListScope.manualPlanInsights(
         if (active) topApps(uiState.topApps, horizontalPadding)
         activity(uiState.activityUsage, plan, horizontalPadding)
     }
-    if (source?.configured == true) configurePlanItem(source, true, onConfigurePlan, horizontalPadding)
+    if (bonus == null && source?.configured == true) configurePlanItem(source, true, onConfigurePlan, horizontalPadding)
 }

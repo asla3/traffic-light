@@ -89,7 +89,11 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
         while (!day.isAfter(today)) {
             val from = maxOf(bonus.startStamp, day.atStartOfDay().toTimestamp())
             val to = minOf(until, day.plusDays(1).atStartOfDay().toTimestamp())
-            usage[day] = if (to <= from) 0L else getFilteredUsage(plan, from, to) ?: return null
+            usage[day] = when {
+                to <= from || bonus.dataUsed == 0L -> 0L
+                day == today && oldest == today -> bonus.dataUsed
+                else -> getFilteredUsage(plan, from, to) ?: return null
+            }
             day = day.plusDays(1)
         }
         return bonusBudget(bonus, usage)
@@ -150,7 +154,7 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
 
     suspend fun getTopAppUsage(
         dataPlan: DataPlan,
-        snapshot: DataPlanSnapshot,
+        snapshot: DataPlanSnapshot = DataPlanSnapshot(extras = dataPlan.extras),
         bonus: DataPlanExtra? = null,
         now: Long = System.currentTimeMillis(),
     ): List<AppUsage>? {

@@ -353,4 +353,15 @@ class DataPlanManagerTest {
         assertEquals(100L, bonusShare(100L, 500L, 600L))
         assertEquals(0L, bonusShare(100L, 500L, 0L))
     }
+
+    @Test
+    fun cancellingScheduledBonusPreservesMainPackage() = runTest {
+        val now = clock.millis()
+        val bonus = requireNotNull(WeekendBonusPreset().activate(now + 60_000, now))
+        val plan = testPlan().copy(configured = true, extras = listOf(bonus))
+        dao.add(plan)
+        assertFalse(dataPlanManager.endBonus("hash", "stale", bonus.startStamp))
+        assertTrue(dataPlanManager.endBonus("hash", bonus.id, bonus.startStamp))
+        assertEquals(plan.copy(extras = emptyList()), dao.plans.value.single())
+    }
 }

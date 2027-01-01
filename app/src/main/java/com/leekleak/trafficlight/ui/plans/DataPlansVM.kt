@@ -205,7 +205,7 @@ class DataPlansVM(
         val active = query.active && plan.configured && plan.mainDataSize.byteValue > 0
         val budget = when {
             !active -> null
-            bonus != null -> dataPlansLogic.getBonusBudget(page.source, bonus)
+            bonus != null -> dataPlansLogic.getBonusBudget(plan, bonus)
             else -> dataPlansLogic.getBudget(plan, snapshot, lookbackDays = 6)
         }
         val apps = when {
@@ -218,7 +218,15 @@ class DataPlansVM(
             budget = budget,
             topApps = apps,
             dataSafety = if (active) dataPlansLogic.getDataSafety(plan, snapshot) else MiniCardState.NEUTRAL,
-            trend = if (active) dataPlansLogic.getTrend(plan) ?: 0 else 0,
+            trend = when {
+                !active -> 0
+                bonus == null -> dataPlansLogic.getTrend(plan) ?: 0
+                else -> {
+                    val days = budget?.days.orEmpty()
+                    val previous = days.dropLast(1).map { it.used }.average()
+                    if (previous > 0) ((days.last().used / previous - 1) * 100).toInt() else 0
+                }
+            },
             activityUsage = if (bonus == null) dataPlansLogic.getActivityUsage(plan)
                 else budget?.days?.map { ActivityDay(date = it.date, usage = it.used, nominalDailyBudget = it.allowance) },
         )
@@ -234,7 +242,9 @@ class DataPlansVM(
             selectedPlan = current?.card,
             sourcePlan = current?.source,
             selectedBonus = current?.bonus,
-            planSnapshots = all.associate { it.card to it.snapshot },
+            planSnapshots = all.associate { page ->
+                page.card to page.snapshot?.let { it.copy(extras = it.extras.filterNot { extra -> extra.weekendBonus }) }
+            },
             shizukuPermissionGranted = granted,
             shizukuRunning = running,
         )
