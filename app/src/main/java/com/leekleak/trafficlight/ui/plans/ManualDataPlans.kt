@@ -38,8 +38,18 @@ fun ManualDataPlans(
     activationErrors: Flow<Unit>,
     refresh: () -> Unit,
 ) {
-    var budgetOpen by rememberSaveable { mutableStateOf(false) }
+    var budgetOpen by rememberSaveable(uiState.selectedPlan?.hashedSubscriberID) { mutableStateOf(false) }
     val selected = uiState.selectedPlan
+    val boundaries = uiState.activePlans.map { it.hashedSubscriberID to it.startDate }
+    LaunchedEffect(boundaries) {
+        boundaries.map { it.second }.distinct().sorted().forEach { stamp ->
+            val wait = stamp - System.currentTimeMillis()
+            if (wait > 0) {
+                kotlinx.coroutines.delay(wait)
+                refresh()
+            }
+        }
+    }
     val deadline = if (selected != null && selected.manualActivation && selected.startDate > 0L)
         selected.getStartDate(true) else null
     var expired by remember(deadline) { mutableStateOf(false) }
@@ -47,6 +57,7 @@ fun ManualDataPlans(
         if (deadline != null) {
             kotlinx.coroutines.delay((deadline.toTimestamp() - System.currentTimeMillis()).coerceAtLeast(0L))
             expired = true
+            refresh()
         }
     }
     val displayState = uiState.copy(mainExpired = expired, showBudget = budgetOpen && !expired, changeSection = { budgetOpen = it })
@@ -69,7 +80,6 @@ fun ManualDataPlans(
                 onStartManualPlan = startManualPlan,
                 onEndManualPlan = endManualPlan,
                 onStartWeekendBonus = startWeekendBonus,
-                refresh = refresh,
                 horizontalPadding = padding,
             )
         },
@@ -88,31 +98,39 @@ private fun LazyListScope.manualPlanInsights(
     onStartManualPlan: (DataPlan, Long?) -> Unit,
     onEndManualPlan: (DataPlan) -> Unit,
     onStartWeekendBonus: (DataPlan, DataPlanExtra) -> Unit,
-    refresh: () -> Unit,
     horizontalPadding: PaddingValues,
 ) {
     val plan = uiState.selectedPlan
     val snapshot = uiState.planSnapshots[plan]
-    if (plan?.configured == true && plan.simIndex >= 0) {
-        item(key = "weekend_bonus") {
-            WeekendBonusRow(
-                plan = plan,
-                snapshot = snapshot,
-                budget = uiState.bonusBudget,
-                refresh = refresh,
-                modifier = Modifier.animateItem().padding(horizontalPadding),
-                onStart = { onStartWeekendBonus(plan, it) },
-            )
-        }
-    }
+    val bonus = uiState.selectedBonus
+    val source = uiState.sourcePlan ?: plan
+    val active = plan?.isMainActive() == true && !uiState.mainExpired
     if (plan?.configured == true && plan.mainDataSize.byteValue > 0 && !uiState.mainExpired && plan.isMainActive()) {
         item(key = "plan_sections") {
             PlanSections(uiState, Modifier.animateItem().padding(horizontalPadding))
         }
         if (uiState.showBudget) return
     }
+    if (source != null && source.configured && source.simIndex >= 0) {
+        item(key = "add_bonus") {
+            BonusActions(
+                plan = source, bonus = bonus,
+                modifier = Modifier.animateItem().padding(horizontalPadding),
+                onStart = { onStartWeekendBonus(source, it) },
+                onEnd = { if (plan != null) onEndManualPlan(plan) },
+            )
+        }
+    }
+    if (bonus != null && source != null) {
+        item(key = "configure_bonus") {
+            Box(Modifier.animateItem().padding(horizontalPadding)) {
+                WeekendBonusPresetPreference(source.hashedSubscriberID)
+            }
+        }
+        if (!active) return
+    }
     if (plan?.configured == false) configurePlanItem(plan, false, onConfigurePlan, horizontalPadding)
-    if (plan?.configured == true && plan.manualActivation) {
+    if (plan?.configured == true && bonus == null && plan.manualActivation) {
         item(key = "manual_package") {
             ManualPackageActions(
                 plan = plan,
@@ -139,8 +157,8 @@ private fun LazyListScope.manualPlanInsights(
     }
     if (plan != null && snapshot != null) {
         extras(snapshot.copy(extras = snapshot.extras.filterNot { it.weekendBonus }), horizontalPadding)
-        topApps(uiState.topApps, horizontalPadding)
+        if (active) topApps(uiState.topApps, horizontalPadding)
         activity(uiState.activityUsage, plan, horizontalPadding)
     }
-    if (plan?.configured == true) configurePlanItem(plan, true, onConfigurePlan, horizontalPadding)
+    if (bonus == null && source?.configured == true) configurePlanItem(source, true, onConfigurePlan, horizontalPadding)
 }

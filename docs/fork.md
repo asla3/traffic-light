@@ -24,7 +24,7 @@ Build and install the same variant with the same signing key for each update so 
 
 ## Minimize conflicts when updating the fork
 
-Keep upstream layout, navigation behavior and generic charts in their original files. The fork's plan screen now enters through `ManualDataPlans.kt`; it uses two small extension slots in upstream `DataPlans.kt` (insights and overlay). Manual activation dialogs are in `ManualPackageActions.kt`, budget rendering in `PlanSections.kt`, and bonus rendering in `WeekendBonusRow.kt`. The fork reuses upstream insight widgets, with filtered bonuses and the manual-plan activity period guard. Prefer adding or modifying code in these fork-owned files rather than editing the upstream screen or copying its layout.
+Keep upstream layout, navigation behavior and generic charts in their original files. The fork's plan screen now enters through `ManualDataPlans.kt`; it uses two small extension slots in upstream `DataPlans.kt` (insights and overlay). Manual activation dialogs are in `ManualPackageActions.kt`, budget rendering in `PlanSections.kt`, and bonus controls in `WeekendBonusRow.kt`. The fork reuses upstream insight widgets, with filtered bonuses and the manual-plan activity period guard. Prefer adding or modifying code in these fork-owned files rather than editing the upstream screen or copying its layout.
 
 When resolving a merge, preserve both upstream behavior and the custom hooks. Check the following on the Full debug build: phone and tablet layout, start/end a manual package, the budget tab, bonus scheduling and expiry, and activation error feedback. Run `bash gradlew --no-daemon :app:testFullDebugUnitTest :app:assembleFullDebug`.
 
@@ -58,7 +58,9 @@ Tap **Start package** and set the start date and time before confirming. You can
 
 ### Add a confirmed weekend bonus
 
-On **Data Plans**, tap **Start bonus** in the **Weekend bonus** row. Set the carrier’s start date and time, or keep the current time. The app pre-fills the saved allowance and duration, which you can adjust before confirming. The row shows remaining data and expiry for an active bonus, or the start time for a scheduled bonus.
+On **Data Plans**, tap **Add bonus** and confirm the allowance, duration and start time. Swipe between the main package and each active or scheduled bonus. On tablets, select the package in the list. The bonus preset applies to future activations. Ending or cancelling a bonus changes local tracking only.
+
+Each package page uses the native SIM card and Plan/Budget tabs. The physical subscription owns all writes. Bonus activity shows up to seven days of charged usage. Top Apps estimates each app’s share proportionally if a usage window crosses the allowance limit. Android does not identify the app that exhausted the bonus.
 
 In **Configure plan → Weekend bonus preset**, save the allowance in MB and the duration in hours. The default is **1500 MB for 48 hours**. A Saturday 10:45 a.m. start expires Monday at 10:45 a.m. in Santo Domingo. Editing the preset applies to the next activation.
 

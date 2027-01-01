@@ -89,7 +89,11 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
         while (!day.isAfter(today)) {
             val from = maxOf(bonus.startStamp, day.atStartOfDay().toTimestamp())
             val to = minOf(until, day.plusDays(1).atStartOfDay().toTimestamp())
-            usage[day] = if (to <= from) 0L else getFilteredUsage(plan, from, to) ?: return null
+            usage[day] = when {
+                to <= from || bonus.dataUsed == 0L -> 0L
+                day == today && oldest == today -> bonus.dataUsed
+                else -> getFilteredUsage(plan, from, to) ?: return null
+            }
             day = day.plusDays(1)
         }
         return bonusBudget(bonus, usage)
@@ -148,17 +152,46 @@ class DataPlanLogic(val networkUsageManager: NetworkUsageManager) {
         return if (threshold > 0L) threshold else sorted.first()
     }
 
-    suspend fun getTopAppUsage(dataPlan: DataPlan): List<AppUsage>? {
+    suspend fun getTopAppUsage(
+        dataPlan: DataPlan,
+        snapshot: DataPlanSnapshot = DataPlanSnapshot(extras = dataPlan.extras),
+        bonus: DataPlanExtra? = null,
+        now: Long = System.currentTimeMillis(),
+    ): List<AppUsage>? {
         val subscriber = dataPlan.subscriber ?: return null
-        val todayUsage = networkUsageManager.getAllAppUsage(
-            startStamp = dataPlan.getStartDate().toTimestamp(),
-            endStamp = LocalDate.now().plusDays(1).toTimestamp(),
-            query1 = UsageQuery(DataType.Mobile),
-            query2 = UsageQuery(DataType.None),
-            subscriberId = subscriber.id
-        ) ?: return null
-        return todayUsage.appUsages
-            .filter { it.app.uid !in dataPlan.excludedApps }
-            .take(3)
+        val start = bonus?.startStamp ?: dataPlan.getStartDate().toTimestamp()
+        val end = minOf(now, bonus?.expiryStamp ?: dataPlan.getStartDate(true).toTimestamp())
+        if (end <= start) return emptyList()
+        val windows = snapshot.extras.filter { it.weekendBonus && it.startStamp < end && it.expiryStamp > start }
+        val boundaries = (listOf(start, end) + windows.flatMap { listOf(it.startStamp, it.expiryStamp) })
+            .filter { it in start..end }.distinct().sorted()
+        val rows = mutableListOf<AppUsage>()
+        for ((from, to) in boundaries.zipWithNext()) {
+            val owner = bonus ?: windows.find { it.startStamp <= from && it.expiryStamp >= to }
+            if (bonus == null && owner != null && owner.dataRemaining > 0) continue
+            val apps = networkUsageManager.getAllAppUsage(
+                startStamp = from, endStamp = to,
+                query1 = UsageQuery(DataType.Mobile), query2 = UsageQuery(DataType.None),
+                subscriberId = subscriber.id
+            )?.appUsages?.filter { it.app.uid !in dataPlan.excludedApps } ?: return null
+            val total = apps.sumOf { it.usage.usage1 }
+            for (app in apps) {
+                val bytes = app.usage.usage1
+                // Android does not identify which UID exhausted the allowance.
+                val charged = if (owner == null) 0L else bonusShare(bytes, total, owner.dataUsed)
+                val used = if (bonus != null) charged else bytes - charged
+                if (used > 0) rows.add(app.copy(usage = app.usage.copy(usage1 = used)))
+            }
+        }
+        return rows.groupBy { it.app.uid }.values.map { group ->
+            val first = group.first()
+            first.copy(usage = first.usage.copy(usage1 = group.sumOf { it.usage.usage1 }))
+        }.sortedByDescending { it.usage.usage1 }.take(3)
     }
+}
+
+internal fun bonusShare(bytes: Long, total: Long, charged: Long): Long = when {
+    total <= 0 || charged <= 0 -> 0L
+    charged >= total -> bytes
+    else -> (bytes.toDouble() * charged / total).toLong().coerceIn(0, bytes)
 }

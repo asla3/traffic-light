@@ -157,6 +157,21 @@ class DataPlanManager(
         true
     }
 
+    suspend fun endBonus(subscriber: String, id: String, start: Long): Boolean = dataMutex.withLock {
+        val plan = dao.getByHash(subscriber) ?: return@withLock false
+        val bonus = plan.extras.find { it.weekendBonus && it.id == id && it.startStamp == start }
+            ?: return@withLock false
+        val now = clock.millis()
+        if (bonus.expired || now >= bonus.expiryStamp) return@withLock true
+        // Preserve the elapsed interval for delayed Android usage buckets.
+        val extras = if (now <= start) plan.extras - bonus else plan.extras.map {
+            if (it == bonus) bonus.copy(expiryStamp = now) else it
+        }
+        invalidateSnapshot(subscriber)
+        dao.add(plan.copy(extras = extras))
+        true
+    }
+
     suspend fun endManualPlan(subscriber: String, startedAt: Long): Boolean = dataMutex.withLock {
         val plan = dao.getByHash(subscriber) ?: return@withLock false
         if (!plan.configured || !plan.manualActivation || startedAt <= 0L || plan.startDate != startedAt) {

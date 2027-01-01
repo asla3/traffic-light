@@ -284,6 +284,7 @@ private fun DataPlanPager(
     HorizontalPager(
         modifier = Modifier.height(220.dp),
         state = pagerState,
+        key = { index -> activePlans.getOrNull(index)?.hashedSubscriberID ?: "shizuku_hint" },
         contentPadding = PaddingValues(start = startPadding, end = endPadding),
         pageSpacing = 12.dp,
         snapPosition = SnapPosition.Center,

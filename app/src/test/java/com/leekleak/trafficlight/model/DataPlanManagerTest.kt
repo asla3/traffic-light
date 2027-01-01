@@ -1,5 +1,6 @@
 package com.leekleak.trafficlight.model
 
+import com.leekleak.trafficlight.ui.plans.packagePages
 import com.leekleak.core.util.DataSize
 import com.leekleak.trafficlight.database.TimeInterval
 import com.leekleak.trafficlight.integrations.tasker.WeekendBonusPreset
@@ -326,5 +327,41 @@ class DataPlanManagerTest {
         assertFalse(plan.isMainActive(end))
         assertTrue(plan.copy(endedAt = end - 1).expirations().isEmpty())
         assertTrue(plan.copy(manualActivation = false).expirations().isEmpty())
+    }
+
+    @Test
+    fun bonusPagesKeepSimAndRespectHourlyBoundaries() {
+        val now = clock.millis()
+        val bonus = requireNotNull(WeekendBonusPreset(100, 3).activate(now, now)).copy(dataUsed = 900L)
+        val plan = testPlan().copy(configured = true, manualActivation = true, startDate = 0L, extras = listOf(bonus))
+        val pages = packagePages(plan, DataPlanSnapshot(extras = plan.extras), now)
+        assertEquals(2, pages.size)
+        val page = pages.last()
+        assertEquals(plan, page.source)
+        assertEquals(plan.simIndex, page.card.simIndex)
+        assertFalse(plan.hashedSubscriberID == page.card.hashedSubscriberID)
+        assertEquals(900L, page.snapshot?.mainDataUsed)
+        assertTrue(page.card.isMainActive(now))
+        assertFalse(page.card.isMainActive(bonus.expiryStamp))
+        assertEquals(1, packagePages(plan, null, bonus.expiryStamp).size)
+        assertEquals(900L, bonusBudget(bonus, mapOf(bucketStart.toLocalDate() to 1200L)).today.used)
+    }
+
+    @Test
+    fun partialBonusSharesLeaveTheRemainderForMain() {
+        assertEquals(60L, bonusShare(100L, 500L, 300L))
+        assertEquals(100L, bonusShare(100L, 500L, 600L))
+        assertEquals(0L, bonusShare(100L, 500L, 0L))
+    }
+
+    @Test
+    fun cancellingScheduledBonusPreservesMainPackage() = runTest {
+        val now = clock.millis()
+        val bonus = requireNotNull(WeekendBonusPreset().activate(now + 60_000, now))
+        val plan = testPlan().copy(configured = true, extras = listOf(bonus))
+        dao.add(plan)
+        assertFalse(dataPlanManager.endBonus("hash", "stale", bonus.startStamp))
+        assertTrue(dataPlanManager.endBonus("hash", bonus.id, bonus.startStamp))
+        assertEquals(plan.copy(extras = emptyList()), dao.plans.value.single())
     }
 }

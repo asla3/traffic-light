@@ -5,8 +5,6 @@ import com.leekleak.trafficlight.database.DataPlanExtra
 import java.time.LocalDate
 import java.time.Duration
 
-data class BonusBudgetState(val bonusId: String, val budget: PlanBudget?)
-
 /** Allocate only usage charged to this bonus; do not count main-plan traffic twice. */
 internal fun bonusBudget(bonus: DataPlanExtra, usage: Map<LocalDate, Long>): PlanBudget {
     val limit = bonus.dataAmount.byteValue.coerceAtLeast(0)
